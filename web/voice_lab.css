@@ -1,0 +1,731 @@
+/* Mobile-First Voice Lab UI (English Coach & Aptitude Q&A Examiner) */
+.vl-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: calc(100dvh - 148px);
+}
+
+.vl-header-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 10px 12px;
+  box-shadow: var(--shadow-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vl-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vl-mode-pills {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  flex: 1 1 240px;
+}
+
+.vl-mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 800;
+  font-size: 13px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+  min-height: 40px;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.vl-mode-btn.is-active {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 6px 14px rgba(15, 118, 110, 0.22);
+}
+
+.vl-controls-mini {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.vl-pill-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.vl-pill-select select {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+  cursor: pointer;
+  max-width: 145px;
+}
+
+.vl-btn-ghost,
+.vl-btn-primary,
+.vl-btn-danger {
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  transition: background 140ms ease, transform 100ms ease;
+}
+
+.vl-btn-ghost {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.vl-btn-ghost:hover {
+  background: var(--surface-muted);
+}
+
+.vl-btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.vl-btn-primary:hover {
+  background: var(--accent-dark);
+}
+
+.vl-btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.vl-btn-sm {
+  min-height: 34px;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+/* Mobile Sub-Tabs (hidden on desktop) */
+.vl-mobile-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.vl-subtab-btn {
+  min-height: 40px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.vl-subtab-btn.is-active {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+.vl-badge-count {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+/* Settings Drawer */
+.vl-settings-drawer {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.vl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vl-field label {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.vl-field select,
+.vl-field input,
+.vl-field textarea {
+  min-height: 38px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+/* Main Mobile-First Workspace */
+.vl-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+
+.vl-pane {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow-soft);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 440px;
+}
+
+.vl-pane.vl-mobile-hidden {
+  display: none;
+}
+
+/* Live Call Orb & Status Strip */
+.vl-status-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.vl-stage-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.vl-stage-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: var(--surface-strong);
+  color: var(--muted);
+}
+
+.vl-stage-pill.is-active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.vl-stage-pill.is-done {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.vl-timer-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.vl-orb-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: linear-gradient(135deg, rgba(15, 118, 110, 0.08), rgba(49, 90, 159, 0.05));
+  border-bottom: 1px solid var(--line);
+}
+
+.vl-orb {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.vl-orb-core {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #14b8a6, var(--accent));
+  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.3);
+  transition: transform 0.14s ease, background 0.2s ease;
+}
+
+.vl-orb-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  opacity: 0;
+}
+
+.vl-orb[data-state="listening"] .vl-orb-core {
+  background: radial-gradient(circle at 35% 35%, #3b82f6, var(--blue));
+}
+.vl-orb[data-state="listening"] .vl-orb-ring {
+  opacity: 1;
+  border-color: var(--blue);
+  animation: vlPulse 1.4s infinite ease-out;
+}
+.vl-orb[data-state="thinking"] .vl-orb-core {
+  background: radial-gradient(circle at 35% 35%, #f59e0b, var(--amber));
+  animation: vlThink 0.8s infinite ease-in-out;
+}
+.vl-orb[data-state="speaking"] .vl-orb-core {
+  background: radial-gradient(circle at 35% 35%, #10b981, var(--accent));
+  animation: vlSpeak 0.55s infinite alternate ease-in-out;
+}
+.vl-orb[data-state="speaking"] .vl-orb-ring {
+  opacity: 1;
+  animation: vlPulse 0.9s infinite ease-out;
+}
+
+@keyframes vlPulse {
+  0% { transform: scale(0.92); opacity: 0.7; }
+  100% { transform: scale(1.28); opacity: 0; }
+}
+@keyframes vlThink {
+  0%, 100% { transform: scale(0.94); }
+  50% { transform: scale(1.08); }
+}
+@keyframes vlSpeak {
+  0% { transform: scale(0.95); }
+  100% { transform: scale(1.12); }
+}
+
+.vl-orb-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.vl-orb-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Pinned Active Quiz Question Card (Mobile-Friendly) */
+.vl-pinned-question {
+  padding: 10px 12px;
+  background: var(--blue-soft);
+  border-bottom: 1px solid #c7daf8;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vl-pinned-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--blue);
+}
+
+.vl-pinned-text {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.vl-pinned-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Transcript */
+.vl-transcript {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 46dvh;
+}
+
+.vl-empty {
+  margin: auto;
+  text-align: center;
+  max-width: 440px;
+  padding: 18px 8px;
+  color: var(--muted);
+}
+
+.vl-empty h3 {
+  margin: 0 0 6px;
+  color: var(--text);
+  font-size: 17px;
+}
+
+.vl-turn {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vl-turn.user {
+  background: #ffffff;
+  border-color: #cbd5e1;
+}
+
+.vl-turn.assistant {
+  background: var(--accent-soft);
+  border-color: #b7e4d9;
+}
+
+.vl-turn-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.vl-turn-role {
+  font-weight: 800;
+  color: var(--text);
+}
+
+.vl-turn-text {
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.vl-turn audio {
+  width: 100%;
+  height: 34px;
+}
+
+/* Thumb-Zone Bottom Dock */
+.vl-dock {
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vl-dock-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.vl-mic-btn {
+  min-height: 50px;
+  border-radius: 14px;
+  border: 2px solid var(--accent);
+  background: var(--surface);
+  color: var(--accent-dark);
+  font-weight: 900;
+  font-size: 14px;
+  padding: 8px 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.vl-mic-btn.is-recording {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.vl-mic-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.vl-meter-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface-strong);
+  overflow: hidden;
+}
+
+.vl-meter-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--accent), var(--blue));
+  transition: width 80ms linear;
+}
+
+.vl-type-row {
+  display: flex;
+  gap: 6px;
+}
+
+.vl-type-row input {
+  flex: 1;
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  font: inherit;
+  font-size: 14px;
+}
+
+/* Right / Insights & Bank Pane */
+.vl-intel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-muted);
+}
+
+.vl-intel-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.vl-intel-body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.vl-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.vl-card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.vl-score-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.vl-mistake-item {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--danger-soft);
+  border: 1px solid #f5c2c7;
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vl-mistake-wrong {
+  color: var(--danger);
+  text-decoration: line-through;
+}
+
+.vl-mistake-right {
+  color: var(--success);
+  font-weight: 800;
+}
+
+.vl-corp-box {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--success-soft);
+  border: 1px solid #b7e4c7;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+}
+
+.vl-corp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--success);
+}
+
+.vl-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.vl-stat-box {
+  padding: 8px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.vl-stat-box small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.vl-stat-box strong {
+  font-size: 15px;
+}
+
+.vl-q-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.vl-q-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+}
+
+.vl-q-item.is-active {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+}
+
+.vl-q-item.is-passed {
+  border-color: var(--success);
+  background: var(--success-soft);
+}
+
+.vl-chip-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vl-textarea {
+  width: 100%;
+  min-height: 82px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font: inherit;
+  font-size: 12.5px;
+  resize: vertical;
+}
+
+/* Tablet & Desktop Scale-Up */
+@media (min-width: 720px) {
+  .vl-settings-drawer {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 920px) {
+  .vl-mobile-tabs {
+    display: none;
+  }
+
+  .vl-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 390px;
+    align-items: stretch;
+  }
+
+  .vl-pane.vl-mobile-hidden {
+    display: flex;
+  }
+
+  .vl-transcript {
+    max-height: 54dvh;
+  }
+}

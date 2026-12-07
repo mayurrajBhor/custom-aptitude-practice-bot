@@ -4,8 +4,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Aptitude Practice</title>
-    <link rel="stylesheet" href="/static/styles.css?v=45">
+    <link rel="stylesheet" href="/static/styles.css?v=50">
     <link rel="stylesheet" href="/static/english.css?v=45">
+    <link rel="stylesheet" href="/static/voice_lab.css?v=1">
+    <link rel="stylesheet" href="/static/numbers.css?v=5">
   </head>
   <body>
     <div class="app-shell">
@@ -45,6 +47,14 @@
         <button class="tab" data-screen-target="progress">
           <span>Progress</span>
           <small>Stats and weak areas</small>
+        </button>
+        <button class="tab" data-screen-target="voice">
+          <span>Voice Lab</span>
+          <small>Coach &amp; Q&amp;A</small>
+        </button>
+        <button class="tab" data-screen-target="learning">
+          <span>Learning</span>
+          <small>Study notes &amp; guides</small>
         </button>
       </nav>
 
@@ -156,6 +166,8 @@
               </div>
               <div class="question-meta">
                 <span id="questionCounter">Question 1</span>
+                <span id="questionDifficultyBadge" class="question-difficulty-badge" hidden></span>
+                <span id="questionFormatBadge" class="question-format-badge" hidden></span>
                 <div class="question-mode-switch" id="questionModeSwitch" role="group" aria-label="Switch answering mode">
                   <button class="question-mode-btn is-active" data-answer-mode="numpad" type="button" aria-pressed="true" title="Numpad Mode">
                     <span class="mode-icon" aria-hidden="true">🔢</span>
@@ -171,6 +183,7 @@
               <div class="progress-track"><div id="progressBar"></div></div>
               <div class="reinforcement-banner" id="reinforcementBanner" hidden></div>
               <h2 id="questionText"></h2>
+              <div class="question-structured-panel" id="questionStructuredPanel" hidden></div>
               <div class="options-grid" id="optionsGrid" hidden></div>
               <div class="numpad-panel" id="numpadPanel">
                 <div class="numpad-categorical-options" id="numpadCategoricalOptions" hidden></div>
@@ -680,6 +693,30 @@
         <section class="screen" id="englishScreen">
           <div id="englishScreenContent"></div>
         </section>
+        <section class="screen" id="voiceScreen">
+          <div id="voiceScreenContent"></div>
+        </section>
+        <section class="screen" id="learningScreen">
+          <div class="learning-hub-shell">
+            <div id="learningReturnBanner" class="learning-return-banner" hidden></div>
+            <div class="learning-hub-bar" aria-label="Learning modules">
+              <div class="learning-hub-heading">
+                <p class="panel-kicker">Learning Hub</p>
+                <h2>Interactive Study Guides</h2>
+              </div>
+              <div class="learning-module-strip" role="tablist" aria-label="Learning modules">
+                <button class="learning-module-pill is-active" type="button" data-learning-module="numbers" aria-selected="true">
+                  <span class="learning-module-icon" aria-hidden="true">#</span>
+                  <span>
+                    <strong>Numbers</strong>
+                    <small>Stages 1 &amp; 2 · Levels 1–6</small>
+                  </span>
+                </button>
+              </div>
+            </div>
+            <div id="numbersScreenContent"></div>
+          </div>
+        </section>
       </main>
     </div>
 
@@ -701,6 +738,11 @@
     <script src="/static/english_db.js?v=45"></script>
     <script src="/static/english_data.js?v=45"></script>
     <script src="/static/english_app.js?v=45"></script>
-    <script src="/static/app.js?v=45"></script>
+    <script src="/static/quiz_parser.js?v=1"></script>
+    <script src="/static/voice_lab.js?v=1"></script>
+    <script src="/static/numbers_data.js?v=3"></script>
+    <script src="/static/numbers_questions.js?v=5"></script>
+    <script src="/static/numbers_app.js?v=5"></script>
+    <script src="/static/app.js?v=50"></script>
   </body>
 </html>

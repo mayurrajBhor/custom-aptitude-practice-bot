@@ -1,3 +1,4 @@
+import inspect
 import os
 import random
 import json
@@ -309,7 +310,7 @@ class QuestionGenerator:
 
     @staticmethod
     def _split_hybrid_variant(hybrid_type):
-        base_type, separator, forced_variant = hybrid_type.partition("::")
+        base_type, separator, forced_variant = str(hybrid_type or "").partition("::")
         return base_type, forced_variant if separator else None
 
     @staticmethod
@@ -326,15 +327,32 @@ class QuestionGenerator:
             "lcm",
         )
 
-    def _call_hybrid_generator(self, generator_fn, base_type, forced_variant=None, difficulty=None):
+    def _call_hybrid_generator(
+        self,
+        generator_fn,
+        base_type,
+        forced_variant=None,
+        difficulty=None,
+        avoid_questions=None,
+    ):
+        try:
+            sig_params = inspect.signature(generator_fn).parameters if generator_fn else {}
+        except (TypeError, ValueError):
+            sig_params = {}
+
         def call_generator():
             if not generator_fn:
                 return None
-            if self._is_difficulty_aware_hybrid(base_type):
-                return generator_fn(difficulty=difficulty)
-            return generator_fn()
+            kwargs = {}
+            if "difficulty" in sig_params or self._is_difficulty_aware_hybrid(base_type):
+                kwargs["difficulty"] = difficulty
+            if forced_variant is not None and "forced_variant" in sig_params:
+                kwargs["forced_variant"] = forced_variant
+            if avoid_questions is not None and "avoid_questions" in sig_params:
+                kwargs["avoid_questions"] = avoid_questions
+            return generator_fn(**kwargs)
 
-        if not generator_fn or not forced_variant:
+        if not generator_fn or not forced_variant or "forced_variant" in sig_params:
             return call_generator()
 
         subtype_list = self.HYBRID_SUBTYPES.get(base_type, [])
@@ -371,15 +389,22 @@ class QuestionGenerator:
                 random.choice = real_choice
                 random.random = real_random
 
-    def _generate_hybrid(self, hybrid_type, difficulty=None):
-        selected_type = hybrid_type if "::" in str(hybrid_type) else self._select_hybrid_type(hybrid_type)
+    def _generate_hybrid(self, hybrid_type, difficulty=None, avoid_questions=None):
+        selected_type = str(hybrid_type) if "::" in str(hybrid_type) else self._select_hybrid_type(hybrid_type)
         base_type, forced_variant = self._split_hybrid_variant(selected_type)
 
         gmat_fn = get_gmat_generator(base_type)
         if gmat_fn:
-            result = gmat_fn(difficulty=difficulty, forced_variant=forced_variant)
+            kwargs = {"difficulty": difficulty, "forced_variant": forced_variant}
+            try:
+                if avoid_questions is not None and "avoid_questions" in inspect.signature(gmat_fn).parameters:
+                    kwargs["avoid_questions"] = avoid_questions
+            except (TypeError, ValueError):
+                pass
+            result = gmat_fn(**kwargs)
             if result:
-                result["hybrid_type"] = selected_type
+                result = dict(result)
+                result["hybrid_type"] = str(selected_type)
             return result
 
         dispatch = {
@@ -436,9 +461,16 @@ class QuestionGenerator:
             "lcm": hybrid_generator.generate_lcm,
         }
         generator_fn = dispatch.get(base_type)
-        result = self._call_hybrid_generator(generator_fn, base_type, forced_variant, difficulty=difficulty)
+        result = self._call_hybrid_generator(
+            generator_fn,
+            base_type,
+            forced_variant,
+            difficulty=difficulty,
+            avoid_questions=avoid_questions,
+        )
         if result:
-            result["hybrid_type"] = selected_type
+            result = dict(result)
+            result["hybrid_type"] = str(selected_type)
         return result
 
     def _get_hybrid_type(self, pattern_name):
@@ -574,7 +606,11 @@ class QuestionGenerator:
         # Check for Hybrid Patterns first
         hybrid_type = self._get_hybrid_type(pattern_name)
         if hybrid_type:
-            hybrid_result = self._generate_hybrid(hybrid_type, difficulty=difficulty)
+            hybrid_result = self._generate_hybrid(
+                hybrid_type,
+                difficulty=difficulty,
+                avoid_questions=avoid_questions,
+            )
 
             if hybrid_result:
                 # Intercept the hybrid math and pass through LLM for rephrasing
@@ -656,12 +692,23 @@ class QuestionGenerator:
         
         # Split into Hybrid and AI
         hybrid_results = []
+        batch_avoid_texts = []
         for p in patterns_info:
-            ht = p.get('hybrid_type') or self._get_hybrid_type(p['name'])
+            ht = p.get('hybrid_type') or self._get_hybrid_type(p.get('name'))
+            if not ht and p.get('id') is not None and is_gmat_pattern_id(p.get('id')):
+                ht = PATTERNS_BY_ID[int(p['id'])]["name"]
             if ht:
-                hybrid_result = self._generate_hybrid(ht, difficulty=p.get('difficulty'))
-                
+                combined_avoid = list(p.get('avoid_questions') or []) + batch_avoid_texts
+                hybrid_result = self._generate_hybrid(
+                    ht,
+                    difficulty=p.get('difficulty'),
+                    avoid_questions=combined_avoid or None,
+                )
+
                 if hybrid_result:
+                    q_text = hybrid_result.get("question_text")
+                    if q_text:
+                        batch_avoid_texts.append(q_text)
                     hybrid_results.append({**hybrid_result, "pattern_id": p['id']})
             else:
                 ai_patterns.append(p)

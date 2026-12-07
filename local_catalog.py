@@ -199,9 +199,10 @@ from llm.quant import (
     DAY2_LIST,
     DAY3_LIST,
     DAY4_LIST,
+    NUMBERS_LIST,
 )
 
-for meta in ALL_GMAT_PATTERNS_METADATA:
+for meta in ALL_GMAT_PATTERNS_METADATA + NUMBERS_LIST:
     variants = meta.get("variants") or meta.get("variant_names") or []
     display_name = meta.get("title") or meta.get("name")
     LOCAL_PATTERNS[meta["id"]] = {
@@ -226,6 +227,7 @@ LOCAL_TOPICS = {
     502: {"id": 502, "category_id": 1, "name": "Day 2: Fractions & Decimals", "pattern_ids": [p["id"] for p in DAY2_LIST]},
     503: {"id": 503, "category_id": 1, "name": "Day 3: Percentages & Commercial Math", "pattern_ids": [p["id"] for p in DAY3_LIST]},
     504: {"id": 504, "category_id": 1, "name": "Day 4: Ratios, Proportion & Averages", "pattern_ids": [p["id"] for p in DAY4_LIST]},
+    601: {"id": 601, "category_id": 1, "name": "Numbers", "pattern_ids": [p["id"] for p in NUMBERS_LIST]},
     201: {
         "id": 201,
         "category_id": 2,
@@ -235,7 +237,7 @@ LOCAL_TOPICS = {
 }
 
 LOCAL_CATEGORIES = [
-    {"id": 1, "name": "Quant", "topic_ids": [101, 102, 501, 502, 503, 504]},
+    {"id": 1, "name": "Quant", "topic_ids": [101, 102, 501, 502, 503, 504, 601]},
     {"id": 2, "name": "Reasoning", "topic_ids": [201]},
 ]
 

@@ -52,6 +52,11 @@ const state = {
   },
   answerMode: "numpad",
   numpadValue: "",
+  learningReturnContext: null,
+  questionModeOverride: null,
+  eliminatedOptionIndices: [],
+  dsScratch: { s1: null, s2: null },
+  rnScratch: {},
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -195,13 +200,10 @@ function writeAnswerModePreference(mode) {
 
 function setAnswerMode(mode) {
   state.answerMode = mode === "mcq" ? "mcq" : "numpad";
+  if (state.activeQuestion) {
+    state.questionModeOverride = state.answerMode;
+  }
   writeAnswerModePreference(state.answerMode);
-
-  document.querySelectorAll("[data-answer-mode]").forEach((btn) => {
-    const isActive = btn.dataset.answerMode === state.answerMode;
-    btn.classList.toggle("is-active", isActive);
-    btn.setAttribute("aria-pressed", isActive ? "true" : "false");
-  });
 
   syncQuestionModeDisplay(state.activeQuestion);
 }
@@ -219,15 +221,19 @@ function parseAnswerNumber(val) {
   if (val === null || val === undefined) {
     return null;
   }
-  const s = String(val).trim().replace(/,/g, "").replace(/%$/, "");
-  const mixed = s.match(/^(\d+)\s*(?:\(|\s)?(\d+)\/(\d+)\)?$/);
+  const s = String(val)
+    .trim()
+    .replace(/[\u2212\u2013]/g, "-")
+    .replace(/,/g, "")
+    .replace(/%$/, "");
+  const mixed = s.match(/^(\d+)\s*(?:\(|\s)?(\d+)\s*\/\s*(\d+)\)?$/);
   if (mixed) {
     const w = parseInt(mixed[1], 10);
     const n = parseInt(mixed[2], 10);
     const d = parseInt(mixed[3], 10);
     return d ? w + (n / d) : null;
   }
-  const frac = s.match(/^(-?\d+)\/(\d+)$/);
+  const frac = s.match(/^(-?\d+)\s*\/\s*(\d+)$/);
   if (frac) {
     const n = parseInt(frac[1], 10);
     const d = parseInt(frac[2], 10);
@@ -237,11 +243,37 @@ function parseAnswerNumber(val) {
   return isNaN(f) ? null : f;
 }
 
+function stripOptionLetterPrefix(option, index) {
+  const raw = String(option ?? "");
+  if (Number.isInteger(index) && index >= 0 && index < 26) {
+    const letter = String.fromCharCode(65 + index);
+    const re = new RegExp(`^${letter}\\s*[).:]\\s*`, "i");
+    return raw.replace(re, "");
+  }
+  return raw.replace(/^[A-E]\s*[).:]\s*/i, "");
+}
+
+function isNumericQuestionOptions(options, questionText = "") {
+  if (!Array.isArray(options) || !options.length) {
+    return false;
+  }
+  if (/\bwhich of the following\b/i.test(String(questionText || ""))) {
+    return false;
+  }
+  return options.every((opt, idx) => {
+    const s = stripOptionLetterPrefix(opt, idx)
+      .trim()
+      .replace(/[\u2212\u2013]/g, "-")
+      .replace(/[%$,\s]/g, "");
+    return Boolean(s) && (!isNaN(Number(s)) || /^-?\d+\/\d+$/.test(s));
+  });
+}
+
 function isAnswerCorrect(typed, question) {
   if (!typed || !question) {
     return false;
   }
-  const rawTyped = String(typed).trim();
+  const rawTyped = String(typed).trim().replace(/[\u2212\u2013]/g, "-");
   if (!rawTyped || rawTyped === "-") {
     return false;
   }
@@ -256,11 +288,12 @@ function isAnswerCorrect(typed, question) {
     return false;
   }
 
-  const correctOption = String(options[correctIdx]);
+  const correctOptionRaw = String(options[correctIdx]);
+  const correctOption = stripOptionLetterPrefix(correctOptionRaw, correctIdx).replace(/[\u2212\u2013]/g, "-");
   const cleanCorrect = correctOption.toLowerCase().replace(/[%$,\s]/g, "");
 
-  // 1. Direct string match
-  if (cleanTyped === cleanCorrect) {
+  // 1. Direct string match or A-E letter match
+  if (cleanTyped === cleanCorrect || rawTyped.toUpperCase() === String.fromCharCode(65 + correctIdx)) {
     return true;
   }
 
@@ -274,10 +307,7 @@ function isAnswerCorrect(typed, question) {
   }
 
   // 3. Categorical chip index (e.g. user pressed 1..N matching 1-based index)
-  const isNumeric = options.every((opt) => {
-    const s = String(opt).trim().replace(/[%$,\s]/g, "");
-    return !isNaN(Number(s)) || s.includes("/");
-  });
+  const isNumeric = isNumericQuestionOptions(options, question.question_text);
   if (!isNumeric && cleanTyped.match(/^\d+$/)) {
     const chosenIdx = parseInt(cleanTyped, 10) - 1;
     if (chosenIdx === correctIdx) {
@@ -488,10 +518,230 @@ function resetTypedAnswerPending() {
   clearAnswerFeedback();
 }
 
+function detectQuestionUiFormat(question = state.activeQuestion) {
+  if (!question) {
+    return "numeric";
+  }
+  const qType = String(question.question_type || "").trim().toUpperCase();
+  const text = String(question.question_text || "");
+  const options = Array.isArray(question.options) ? question.options : [];
+  const optsJoined = options.join(" ");
+
+  if (qType === "DS" || (/Statement\s*\(1\)/i.test(text) && /Statement\s*\(2\)/i.test(text) && /sufficient/i.test(optsJoined))) {
+    return "ds";
+  }
+  if (qType === "RN" || (/(?:^|\n)\s*I\.\s+/m.test(text) && /(?:^|\n)\s*II\.\s+/m.test(text))) {
+    return "rn";
+  }
+  if (qType === "CL" || /^classification check\s*:/i.test(text)) {
+    return "cl";
+  }
+  if (!isNumericQuestionOptions(options, text)) {
+    return "mcq";
+  }
+  return "numeric";
+}
+
+function getEffectiveAnswerMode(question = state.activeQuestion) {
+  if (!question) {
+    return state.answerMode;
+  }
+  if (state.questionModeOverride === "mcq" || state.questionModeOverride === "numpad") {
+    return state.questionModeOverride;
+  }
+  const uiFormat = detectQuestionUiFormat(question);
+  return uiFormat === "numeric" ? state.answerMode : "mcq";
+}
+
+function parseStructuredPrompt(questionText, uiFormat) {
+  const raw = String(questionText || "").trim();
+  if (uiFormat === "ds") {
+    const m = raw.match(/([\s\S]*?)\n+\s*Statement\s*\(1\)\s*:\s*([\s\S]*?)\n+\s*Statement\s*\(2\)\s*:\s*([\s\S]*)$/i);
+    if (m) {
+      return { stem: m[1].trim(), s1: m[2].trim(), s2: m[3].trim() };
+    }
+  }
+  if (uiFormat === "rn") {
+    const idx1 = raw.search(/\n+\s*I\.\s+/);
+    if (idx1 !== -1) {
+      const stem = raw.slice(0, idx1).trim();
+      const body = raw.slice(idx1).trim();
+      const lines = body.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+      const items = [];
+      for (const line of lines) {
+        const rm = line.match(/^(I{1,3})\.\s*(.+)$/);
+        if (rm) {
+          items.push({ numeral: rm[1], text: rm[2].trim() });
+        } else if (items.length) {
+          items[items.length - 1].text += ` ${line}`;
+        }
+      }
+      if (items.length >= 2) {
+        return { stem, items };
+      }
+    }
+  }
+  if (uiFormat === "cl") {
+    const cleanStem = raw.replace(/^Classification Check\s*:\s*/i, "").trim();
+    const parts = cleanStem.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      return { stem: parts[0], showcase: parts.slice(1).join("\n") };
+    }
+    return { stem: cleanStem, showcase: "" };
+  }
+  return { stem: raw };
+}
+
+function getDsAllowedIndices(s1, s2) {
+  // Options standard GMAT DS: 0=A (1 only), 1=B (2 only), 2=C (Together), 3=D (Each), 4=E (Neither)
+  const allowed = new Set([0, 1, 2, 3, 4]);
+  if (s1 === "yes") {
+    allowed.delete(1); allowed.delete(2); allowed.delete(4);
+  } else if (s1 === "no") {
+    allowed.delete(0); allowed.delete(3);
+  }
+  if (s2 === "yes") {
+    allowed.delete(0); allowed.delete(2); allowed.delete(4);
+  } else if (s2 === "no") {
+    allowed.delete(1); allowed.delete(3);
+  }
+  return allowed;
+}
+
+function renderStructuredQuestionPanel(question = state.activeQuestion) {
+  const panel = $("#questionStructuredPanel");
+  if (!panel || !question) {
+    if (panel) {
+      panel.hidden = true;
+      panel.innerHTML = "";
+    }
+    return;
+  }
+
+  const uiFormat = detectQuestionUiFormat(question);
+  const parsed = parseStructuredPrompt(question.question_text, uiFormat);
+
+  if (uiFormat === "ds" && parsed.s1 && parsed.s2) {
+    const s1 = state.dsScratch?.s1 || null;
+    const s2 = state.dsScratch?.s2 || null;
+    const allowed = getDsAllowedIndices(s1, s2);
+    const pills = ["A", "B", "C", "D", "E"].map((letter, i) => `
+      <span class="q-ds-pill ${allowed.has(i) ? "" : "is-ruled-out"}">${letter}</span>
+    `).join("");
+
+    panel.innerHTML = `
+      <div class="q-struct-grid">
+        <div class="q-stmt-card ${s1 === "yes" ? "is-suf-yes" : s1 === "no" ? "is-suf-no" : ""}">
+          <div class="q-stmt-head">
+            <span class="q-stmt-label">Statement (1)</span>
+            <div class="q-scratch-group" role="group" aria-label="Mark Statement 1 sufficiency">
+              <button type="button" class="q-scratch-btn ${s1 === "yes" ? "is-yes" : ""}" data-ds-stmt="s1" data-ds-val="yes" title="Statement 1 alone is sufficient">✓ Suf</button>
+              <button type="button" class="q-scratch-btn ${s1 === "no" ? "is-no" : ""}" data-ds-stmt="s1" data-ds-val="no" title="Statement 1 alone is NOT sufficient">✗ Insuf</button>
+            </div>
+          </div>
+          <div class="q-stmt-body">${escapeHtml(parsed.s1)}</div>
+        </div>
+        <div class="q-stmt-card ${s2 === "yes" ? "is-suf-yes" : s2 === "no" ? "is-suf-no" : ""}">
+          <div class="q-stmt-head">
+            <span class="q-stmt-label">Statement (2)</span>
+            <div class="q-scratch-group" role="group" aria-label="Mark Statement 2 sufficiency">
+              <button type="button" class="q-scratch-btn ${s2 === "yes" ? "is-yes" : ""}" data-ds-stmt="s2" data-ds-val="yes" title="Statement 2 alone is sufficient">✓ Suf</button>
+              <button type="button" class="q-scratch-btn ${s2 === "no" ? "is-no" : ""}" data-ds-stmt="s2" data-ds-val="no" title="Statement 2 alone is NOT sufficient">✗ Insuf</button>
+            </div>
+          </div>
+          <div class="q-stmt-body">${escapeHtml(parsed.s2)}</div>
+        </div>
+      </div>
+      <div class="q-ds-grid-bar">
+        <span><strong>AD / BCE Grid:</strong> Remaining choices based on your scratchpad:</span>
+        <div class="q-ds-pills">${pills}</div>
+      </div>
+    `;
+    panel.hidden = false;
+
+    document.querySelectorAll("#optionsGrid .option-button").forEach((btn) => {
+      const idx = Number(btn.dataset.answerIndex);
+      btn.classList.toggle("is-ds-dimmed", !state.answered && !allowed.has(idx));
+    });
+    return;
+  }
+
+  if (uiFormat === "rn" && Array.isArray(parsed.items)) {
+    panel.innerHTML = `
+      <div class="q-rn-list">
+        ${parsed.items.map((item) => {
+          const val = state.rnScratch?.[item.numeral] || null;
+          return `
+            <div class="q-stmt-card ${val === "yes" ? "is-suf-yes" : val === "no" ? "is-suf-no" : ""}">
+              <div class="q-stmt-head">
+                <span class="q-stmt-label">Statement ${escapeHtml(item.numeral)}</span>
+                <div class="q-scratch-group" role="group" aria-label="Mark Statement ${escapeHtml(item.numeral)}">
+                  <button type="button" class="q-scratch-btn ${val === "yes" ? "is-yes" : ""}" data-rn-numeral="${escapeHtml(item.numeral)}" data-rn-val="yes">✓ True</button>
+                  <button type="button" class="q-scratch-btn ${val === "no" ? "is-no" : ""}" data-rn-numeral="${escapeHtml(item.numeral)}" data-rn-val="no">✗ False</button>
+                </div>
+              </div>
+              <div class="q-stmt-body">${escapeHtml(item.text)}</div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+    panel.hidden = false;
+    return;
+  }
+
+  if (uiFormat === "cl" && parsed.showcase) {
+    panel.innerHTML = `<div class="q-cl-showcase">${escapeHtml(parsed.showcase)}</div>`;
+    panel.hidden = false;
+    return;
+  }
+
+  panel.hidden = true;
+  panel.innerHTML = "";
+}
+
+function syncEliminatedOptionRows() {
+  const elimSet = new Set(state.eliminatedOptionIndices || []);
+  document.querySelectorAll("#optionsGrid .option-row-wrap").forEach((row) => {
+    const idx = Number(row.dataset.optionRowIndex);
+    row.classList.toggle("is-eliminated", !state.answered && elimSet.has(idx));
+  });
+}
+
 function syncQuestionModeDisplay(question = state.activeQuestion) {
   const optionsGrid = $("#optionsGrid");
   const numpadPanel = $("#numpadPanel");
-  const isNumpad = state.answerMode === "numpad";
+  const formatBadge = $("#questionFormatBadge");
+  const uiFormat = detectQuestionUiFormat(question);
+  const effectiveMode = getEffectiveAnswerMode(question);
+  const isNumpad = effectiveMode === "numpad";
+
+  document.querySelectorAll("[data-answer-mode]").forEach((btn) => {
+    const isActive = btn.dataset.answerMode === effectiveMode;
+    btn.classList.toggle("is-active", isActive);
+    btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+  });
+
+  if (formatBadge) {
+    if (!question) {
+      formatBadge.hidden = true;
+      formatBadge.textContent = "";
+    } else {
+      const labels = {
+        ds: "Data Sufficiency · MCQ",
+        rn: "Roman Numeral · MCQ",
+        cl: "Classification · MCQ",
+        mcq: "Multiple Choice",
+        numeric: isNumpad ? "Speed Numpad" : "Numeric MCQ",
+      };
+      formatBadge.textContent = labels[uiFormat] || "Multiple Choice";
+      formatBadge.className = "question-format-badge";
+      if (uiFormat === "ds" || uiFormat === "rn" || uiFormat === "cl") {
+        formatBadge.classList.add(`is-${uiFormat}`);
+      }
+      formatBadge.hidden = false;
+    }
+  }
 
   if (optionsGrid) {
     optionsGrid.hidden = isNumpad;
@@ -503,18 +753,15 @@ function syncQuestionModeDisplay(question = state.activeQuestion) {
   if (isNumpad && question) {
     const catOptions = $("#numpadCategoricalOptions");
     const options = question.options || [];
-    const isNumeric = options.every((opt) => {
-      const s = String(opt).trim().replace(/[%$,]/g, "");
-      return !isNaN(Number(s)) || s.includes("/");
-    });
+    const isNumeric = isNumericQuestionOptions(options, question.question_text);
 
     if (!isNumeric && catOptions) {
       catOptions.hidden = false;
       catOptions.innerHTML = options.map((opt, idx) => `
-        <div class="numpad-categorical-chip">
+        <button type="button" class="numpad-categorical-chip" data-cat-chip-index="${idx}">
           <strong>${idx + 1}</strong>
-          <span>${escapeHtml(String(opt))}</span>
-        </div>
+          <span>${escapeHtml(stripOptionLetterPrefix(opt, idx))}</span>
+        </button>
       `).join("");
     } else if (catOptions) {
       catOptions.hidden = true;
@@ -709,25 +956,164 @@ async function api(path, options = {}) {
   }
 }
 
+function getAuthHeaders() {
+  return state.webAccessKey ? { "X-Web-Access-Key": state.webAccessKey } : {};
+}
+window.getAptitudeAuthHeaders = getAuthHeaders;
+
 function setScreen(name) {
+  const screenName = name === "numbers" ? "learning" : name;
   document.querySelectorAll(".screen").forEach((screen) => screen.classList.remove("is-active"));
   document.querySelectorAll(".tab").forEach((tab) => tab.classList.remove("is-active"));
 
-  $(`#${name}Screen`)?.classList.add("is-active");
-  const navTarget = name === "progress" ? "progress" : (name === "english" ? "english" : "practice");
+  $(`#${screenName}Screen`)?.classList.add("is-active");
+  const navTarget =
+    screenName === "progress"
+      ? "progress"
+      : screenName === "english"
+        ? "english"
+        : screenName === "voice"
+          ? "voice"
+          : screenName === "learning"
+            ? "learning"
+            : "practice";
   document.querySelector(`[data-screen-target="${navTarget}"]`)?.classList.add("is-active");
   try {
-    window.localStorage?.setItem("aptitudeActiveScreen", name);
+    window.localStorage?.setItem("aptitudeActiveScreen", screenName);
   } catch (e) {}
-  if (name === "progress") {
+  if (screenName !== "voice") {
+    window.VoiceLab?.pause?.();
+  }
+  if (screenName === "progress") {
     void renderAdvancedProgressDashboard();
     void renderLocalJournal();
-  } else if (name === "english") {
+  } else if (screenName === "english") {
     window.EnglishApp?.init();
     if (window.EnglishApp && typeof window.EnglishApp.init === "function") {
       window.EnglishApp.init();
     }
+  } else if (screenName === "voice") {
+    window.VoiceLab?.init?.();
+  } else if (screenName === "learning") {
+    window.NumbersApp?.init?.("#numbersScreenContent");
+    renderLearningReturnBanner();
   }
+  window.NumbersApp?.syncVisibility?.();
+}
+
+function getActiveScreenName() {
+  const active = document.querySelector(".screen.is-active");
+  if (!active?.id) return "practice";
+  return active.id.replace(/Screen$/, "") || "practice";
+}
+
+function renderLearningReturnBanner() {
+  const banner = $("#learningReturnBanner");
+  if (!banner) return;
+  const ctx = state.learningReturnContext;
+  if (!ctx || !ctx.screen) {
+    banner.hidden = true;
+    banner.innerHTML = "";
+    return;
+  }
+
+  const isQuestionReturn = ctx.screen === "question" && state.session?.session_id && state.session.session_id === ctx.sessionId;
+  const isReviewReturn = ctx.screen === "review" && state.session?.session_id && state.session.session_id === ctx.sessionId;
+  const isResultReturn = ctx.screen === "result" && state.session?.session_id && state.session.session_id === ctx.sessionId;
+
+  if (!isQuestionReturn && !isReviewReturn && !isResultReturn) {
+    banner.hidden = true;
+    banner.innerHTML = "";
+    return;
+  }
+
+  const qPos = ctx.questionNumber && ctx.totalQuestions
+    ? `Question ${ctx.questionNumber} of ${ctx.totalQuestions}`
+    : "Paused Practice Session";
+  const labelText = isQuestionReturn
+    ? `Paused on ${qPos}`
+    : isReviewReturn
+      ? "Viewing Session Answer Review"
+      : "Viewing Practice Results";
+  const btnText = isQuestionReturn
+    ? "← Back to Practice Question"
+    : isReviewReturn
+      ? "← Back to Answer Review"
+      : "← Back to Results";
+
+  banner.innerHTML = `
+    <div class="learning-return-info">
+      <span class="learning-return-pill">Practice Session Active</span>
+      <strong>${escapeHtml(labelText)}</strong>
+      ${ctx.topicTag ? `<span>· Reviewing: ${escapeHtml(ctx.topicTag)}</span>` : ""}
+    </div>
+    <div class="learning-return-actions">
+      <button type="button" class="learning-return-btn" id="learningReturnButton">${escapeHtml(btnText)}</button>
+      <button type="button" class="learning-return-dismiss" id="learningReturnDismissButton" aria-label="Dismiss return bar">Dismiss</button>
+    </div>
+  `;
+  banner.hidden = false;
+
+  $("#learningReturnButton")?.addEventListener("click", returnFromLearning);
+  $("#learningReturnDismissButton")?.addEventListener("click", () => {
+    state.learningReturnContext = null;
+    renderLearningReturnBanner();
+  });
+}
+
+function returnFromLearning() {
+  const ctx = state.learningReturnContext;
+  if (!ctx?.screen || !state.session?.session_id || state.session.session_id !== ctx.sessionId) {
+    state.learningReturnContext = null;
+    setScreen("practice");
+    return;
+  }
+  const targetScreen = ctx.screen;
+  setScreen(targetScreen);
+  if (targetScreen === "question" && !state.answered) {
+    startQuestionTimer();
+  }
+}
+
+function openLearningNote(targetTopicId, level = "", topicTag = "") {
+  if (!targetTopicId) {
+    return;
+  }
+  const prevScreen = getActiveScreenName();
+  if (
+    state.session?.session_id &&
+    (prevScreen === "question" || prevScreen === "review" || prevScreen === "result")
+  ) {
+    state.learningReturnContext = {
+      screen: prevScreen,
+      sessionId: state.session.session_id,
+      questionNumber: state.activeQuestion?.question_number || null,
+      totalQuestions: state.session?.total_questions || state.activeQuestion?.total_questions || null,
+      topicTag: topicTag || state.activeQuestion?.topic_tag || "",
+    };
+  }
+  clearAutoAdvance();
+  setScreen("learning");
+  window.NumbersApp?.navigateToTopic?.(targetTopicId, level);
+}
+window.openLearningNote = openLearningNote;
+
+function buildLearnItButtonHtml(topicId, level, topicTag) {
+  if (!topicId) {
+    return "";
+  }
+  const label = topicTag ? `📖 Learn It — Review ${topicTag}` : "📖 Learn It — Review Concept";
+  return `
+    <div class="learn-it-action-row">
+      <button
+        type="button"
+        class="learn-it-button"
+        data-learn-topic-id="${escapeHtml(String(topicId))}"
+        data-learn-level="${escapeHtml(String(level || ""))}"
+        data-learn-topic-tag="${escapeHtml(String(topicTag || ""))}"
+      >${escapeHtml(label)}</button>
+    </div>
+  `;
 }
 
 function updateQuestionHud(question = state.activeQuestion) {
@@ -2262,6 +2648,7 @@ function renderGameResult(summary) {
 
 async function startPractice(options = {}) {
   const gameMode = options.gameMode || null;
+  state.learningReturnContext = null;
   state.currentStreak = 0;
   state.bestStreak = Math.max(state.bestStreak || 0, 0);
   updateQuestionHud(null);
@@ -2359,6 +2746,7 @@ async function startMistakeRetry(mistakeId) {
   }
 
   clearStatus();
+  state.learningReturnContext = null;
   state.currentStreak = 0;
   updateQuestionHud(null);
   state.selectedPatternIds = new Set([patternId]);
@@ -2400,6 +2788,7 @@ async function startMistakePatternRetry(patternId) {
   }
 
   clearStatus();
+  state.learningReturnContext = null;
   state.currentStreak = 0;
   updateQuestionHud(null);
   setScreen("question");
@@ -2441,6 +2830,7 @@ async function startAllMistakeRetry() {
   }
 
   clearStatus();
+  state.learningReturnContext = null;
   state.currentStreak = 0;
   updateQuestionHud(null);
   setScreen("question");
@@ -2471,6 +2861,7 @@ async function startAllMistakeRetry() {
 }
 
 async function loadNextQuestion() {
+  state.learningReturnContext = null;
   if (!state.session?.session_id) {
     setScreen("practice");
     showStatus("Start a session first.");
@@ -2513,9 +2904,47 @@ async function loadNextQuestion() {
   }
 }
 
+function formatCorrectOptionDisplay(result, question = state.activeQuestion) {
+  const idx = result?.correct_option_index ?? question?.correct_option_index;
+  const options = question?.options || [];
+  const rawOption = result?.correct_option ?? (idx !== undefined && idx !== null ? options[idx] : "");
+  const cleanText = stripOptionLetterPrefix(rawOption ?? "", idx);
+  if (idx !== undefined && idx !== null && Number.isInteger(Number(idx)) && Number(idx) >= 0) {
+    const letter = String.fromCharCode(65 + Number(idx));
+    return cleanText ? `${letter}) ${cleanText}` : letter;
+  }
+  return cleanText || String(rawOption || "");
+}
+
 function renderQuestion(question) {
+  state.questionModeOverride = null;
+  state.eliminatedOptionIndices = [];
+  state.dsScratch = { s1: null, s2: null };
+  state.rnScratch = {};
+
   $("#questionCounter").textContent = `Question ${question.question_number} of ${question.total_questions}`;
-  $("#questionText").textContent = question.question_text;
+  const diffBadge = $("#questionDifficultyBadge");
+  if (diffBadge) {
+    const label = String(
+      question.difficulty_label ||
+      (Number(question.difficulty) <= 1 ? "Foundation" : Number(question.difficulty) >= 5 ? "700+ Trap" : Number(question.difficulty) >= 3 ? "600-Level" : "")
+    );
+    if (label) {
+      diffBadge.textContent = label;
+      diffBadge.className = "question-difficulty-badge";
+      if (label === "Foundation") diffBadge.classList.add("is-foundation");
+      else if (label === "600-Level") diffBadge.classList.add("is-600");
+      else if (label === "700+ Trap") diffBadge.classList.add("is-700");
+      diffBadge.hidden = false;
+    } else {
+      diffBadge.hidden = true;
+      diffBadge.textContent = "";
+    }
+  }
+
+  const uiFormat = detectQuestionUiFormat(question);
+  const parsedPrompt = parseStructuredPrompt(question.question_text, uiFormat);
+  $("#questionText").textContent = parsedPrompt.stem || question.question_text;
   $("#progressBar").style.width = `${((question.question_number - 1) / question.total_questions) * 100}%`;
   updateQuestionHud(question);
 
@@ -2536,17 +2965,28 @@ function renderQuestion(question) {
     }
   }
 
-  $("#optionsGrid").innerHTML = question.options.map((option, index) => `
-    <button class="option-button" data-answer-index="${index}">
-      <span class="option-label">${String.fromCharCode(65 + index)}</span>
-      <span class="option-value">${escapeHtml(String(option))}</span>
-    </button>
+  const options = Array.isArray(question.options) ? question.options : [];
+  const needsSingleCol =
+    uiFormat === "ds" ||
+    options.some((opt, idx) => stripOptionLetterPrefix(opt, idx).length > 34);
+  const optionsGrid = $("#optionsGrid");
+  optionsGrid.classList.toggle("is-single-col", needsSingleCol);
+  optionsGrid.innerHTML = options.map((option, index) => `
+    <div class="option-row-wrap" data-option-row-index="${index}">
+      <button class="option-button" data-answer-index="${index}">
+        <span class="option-label">${String.fromCharCode(65 + index)}</span>
+        <span class="option-value">${escapeHtml(stripOptionLetterPrefix(option, index))}</span>
+      </button>
+      <button type="button" class="option-elim-btn" data-elim-index="${index}" title="Cross out option ${String.fromCharCode(65 + index)}" aria-label="Cross out option ${String.fromCharCode(65 + index)}">×</button>
+    </div>
   `).join("");
+
+  renderStructuredQuestionPanel(question);
   state.numpadValue = "";
   resetTypedAnswerPending();
   syncQuestionModeDisplay(question);
   replayAnimation(document.querySelector(".question-panel"), "is-entering");
-  if (state.answerMode === "mcq") {
+  if (getEffectiveAnswerMode(question) === "mcq") {
     replayAnimation($("#optionsGrid"), "is-entering");
   } else {
     replayAnimation($("#numpadPanel"), "is-entering");
@@ -2573,10 +3013,6 @@ function finalizeAnswerResponse(result, effectiveIndex) {
       state.session.total_questions = result.total_questions;
     }
   }
-  $("#progressBar").style.width = `${(result.answered / result.total_questions) * 100}%`;
-  updateQuestionHud({ ...state.activeQuestion, question_number: result.answered + 1, total_questions: result.total_questions });
-  $("#feedbackTitle").textContent = result.is_correct ? "Correct" : "Review";
-  $("#feedbackText").textContent = result.explanation || `Correct answer: ${result.correct_option}`;
   const totalQs = result.total_questions || state.session?.total_questions || 1;
   $("#progressBar").style.width = `${(result.answered / totalQs) * 100}%`;
   updateQuestionHud({ ...state.activeQuestion, question_number: result.answered + 1, total_questions: totalQs });
@@ -2609,33 +3045,74 @@ function finalizeAnswerResponse(result, effectiveIndex) {
     </div>`;
   }
 
+  const learnTopicId = result.target_topic_id || state.activeQuestion?.target_topic_id || "";
+  const learnLevel = result.level || state.activeQuestion?.level || "";
+  const learnTopicTag = result.topic_tag || state.activeQuestion?.topic_tag || "";
+  const learnItHtml = !result.is_correct && learnTopicId
+    ? buildLearnItButtonHtml(learnTopicId, learnLevel, learnTopicTag)
+    : "";
+
+  const catChips = document.querySelectorAll("#numpadCategoricalOptions .numpad-categorical-chip");
+  catChips.forEach((chip, chipIdx) => {
+    chip.classList.remove("is-correct", "is-wrong");
+    if (chipIdx === result.correct_option_index) {
+      chip.classList.add("is-correct");
+    } else if (!result.is_correct && result.selected_option_index !== null && chipIdx === result.selected_option_index) {
+      chip.classList.add("is-wrong");
+    }
+  });
+
+  const formattedCorrect = formatCorrectOptionDisplay(result, state.activeQuestion);
+  const correctOptionCalloutHtml = formattedCorrect
+    ? `<div class="correct-answer-callout ${result.is_correct ? "is-correct" : "is-wrong"}">
+         <span class="correct-answer-label">${result.is_correct ? "Answer Confirmed" : "Correct Option"}</span>
+         <strong>${escapeHtml(formattedCorrect)}</strong>
+       </div>`
+    : "";
+
   $("#feedbackTitle").innerHTML = `${result.is_correct ? "✓ Correct" : "✗ Review"} ${speedBadgeHtml}`;
   $("#feedbackText").innerHTML = `
-    ${result.explanation ? `<div>${escapeHtml(result.explanation)}</div>` : `<div>Correct answer: <strong>${escapeHtml(String(result.correct_option))}</strong></div>`}
+    ${correctOptionCalloutHtml}
+    ${result.explanation ? `<div class="review-explanation-text">${escapeHtml(result.explanation)}</div>` : ""}
     ${mistakeBadgeHtml}
     ${loopbackNoticeHtml}
+    ${learnItHtml}
   `;
   playAnswerFeedback(result.is_correct);
   syncGameAnswer(result, effectiveIndex);
   const gameComplete = Boolean(state.activeGameMode?.isComplete?.(state.gameState));
 
-  const advanceDelay = (result.repetition_queued || !result.is_correct) ? 2000 : AUTO_ADVANCE_MS;
+  const advanceDelay = result.repetition_queued ? 2000 : AUTO_ADVANCE_MS;
 
   if (result.complete || gameComplete) {
     const finishEarly = gameComplete && !result.complete;
     $("#nextButton").textContent = finishEarly ? "View game report" : "View result";
     $("#nextButton").onclick = finishEarly ? finishGameSessionEarly : () => showResults(result.summary);
-    $("#autoAdvanceText").textContent = finishEarly ? "Showing game report automatically..." : "Showing result automatically...";
-    $("#autoAdvanceText").hidden = false;
-    state.autoAdvanceId = window.setTimeout(finishEarly ? finishGameSessionEarly : () => showResults(result.summary), AUTO_ADVANCE_MS);
-    state.autoAdvanceId = window.setTimeout(finishEarly ? finishGameSessionEarly : () => showResults(result.summary), advanceDelay);
+    if (!result.is_correct) {
+      clearAutoAdvance();
+      $("#autoAdvanceText").textContent = learnTopicId
+        ? "Review the explanation or click Learn It before continuing."
+        : "Review the explanation before continuing.";
+      $("#autoAdvanceText").hidden = false;
+    } else {
+      $("#autoAdvanceText").textContent = finishEarly ? "Showing game report automatically..." : "Showing result automatically...";
+      $("#autoAdvanceText").hidden = false;
+      state.autoAdvanceId = window.setTimeout(finishEarly ? finishGameSessionEarly : () => showResults(result.summary), advanceDelay);
+    }
   } else {
     $("#nextButton").textContent = "Next question";
     $("#nextButton").onclick = loadNextQuestion;
-    $("#autoAdvanceText").textContent = "Next question loading automatically...";
-    $("#autoAdvanceText").hidden = false;
-    state.autoAdvanceId = window.setTimeout(loadNextQuestion, AUTO_ADVANCE_MS);
-    state.autoAdvanceId = window.setTimeout(loadNextQuestion, advanceDelay);
+    if (!result.is_correct) {
+      clearAutoAdvance();
+      $("#autoAdvanceText").textContent = learnTopicId
+        ? "Review the explanation or click Learn It before continuing."
+        : "Review the explanation before continuing.";
+      $("#autoAdvanceText").hidden = false;
+    } else {
+      $("#autoAdvanceText").textContent = "Next question loading automatically...";
+      $("#autoAdvanceText").hidden = false;
+      state.autoAdvanceId = window.setTimeout(loadNextQuestion, advanceDelay);
+    }
   }
   $("#nextButton").disabled = false;
   if (result.complete) {
@@ -2686,6 +3163,10 @@ function finalizeAnswerResponse(result, effectiveIndex) {
       time_taken: typeof result.time_taken === "number" ? result.time_taken : Number(result.time_taken) || 0,
       explanation: result.explanation || "",
       difficulty: q.difficulty !== undefined ? q.difficulty : 3,
+      target_topic_id: result.target_topic_id || q.target_topic_id || null,
+      note_anchor: result.note_anchor || q.note_anchor || null,
+      level: result.level || q.level || null,
+      topic_tag: result.topic_tag || q.topic_tag || null,
       user_id: state.telegramUser?.id || null,
     };
 
@@ -2700,8 +3181,12 @@ async function submitAnswer(answerIndex) {
     return;
   }
 
+  const immediateReview = Boolean(
+    state.activeQuestion?.target_topic_id || state.activeQuestion?.options?.length === 5
+  );
+
   // If the clicked option is wrong, mark it and give feedback without failing the question yet
-  if (state.activeQuestion && state.activeQuestion.correct_option_index !== undefined) {
+  if (!immediateReview && state.activeQuestion && state.activeQuestion.correct_option_index !== undefined) {
     if (answerIndex !== state.activeQuestion.correct_option_index) {
       const clickedBtn = document.querySelector(`[data-answer-index="${answerIndex}"]`);
       if (clickedBtn) {
@@ -2740,13 +3225,15 @@ async function submitAnswer(answerIndex) {
   document.querySelectorAll(".option-button").forEach((button) => {
     const index = Number(button.dataset.answerIndex);
     button.disabled = true;
-    button.classList.remove("is-pending", "is-dimmed");
+    button.classList.remove("is-pending", "is-dimmed", "is-ds-dimmed");
     if (index === result.correct_option_index) {
       button.classList.add("is-correct");
     } else if (index === answerIndex) {
       button.classList.add("is-wrong");
     }
   });
+  document.querySelectorAll(".option-elim-btn").forEach((btn) => { btn.disabled = true; });
+  syncEliminatedOptionRows();
 
   finalizeAnswerResponse(result, answerIndex);
 }
@@ -2788,13 +3275,15 @@ async function submitTypedAnswer(customVal) {
   document.querySelectorAll(".option-button").forEach((button) => {
     const index = Number(button.dataset.answerIndex);
     button.disabled = true;
-    button.classList.remove("is-pending", "is-dimmed");
+    button.classList.remove("is-pending", "is-dimmed", "is-ds-dimmed");
     if (index === result.correct_option_index) {
       button.classList.add("is-correct");
     } else if (result.selected_option_index !== null && index === result.selected_option_index) {
       button.classList.add("is-wrong");
     }
   });
+  document.querySelectorAll(".option-elim-btn").forEach((btn) => { btn.disabled = true; });
+  syncEliminatedOptionRows();
 
   finalizeAnswerResponse(result, result.selected_option_index ?? result.correct_option_index);
 }
@@ -2994,8 +3483,8 @@ function renderReview(questions, summary = {}) {
       ? "Skipped"
       : question.typed_answer
         ? escapeHtml(String(question.typed_answer))
-        : `${selectedLabel}${escapeHtml(String(question.selected_option ?? ""))}`;
-    const correctAnswer = `${correctPrefix}${escapeHtml(String(question.correct_option ?? ""))}`;
+        : `${selectedLabel}${escapeHtml(stripOptionLetterPrefix(question.selected_option ?? "", question.selected_option_index))}`;
+    const correctAnswer = `${correctPrefix}${escapeHtml(stripOptionLetterPrefix(question.correct_option ?? "", question.correct_option_index))}`;
 
     // Compute time badge
     const timeTaken = question.time_taken !== undefined && question.time_taken !== null ? Number(question.time_taken) : null;
@@ -3030,7 +3519,8 @@ function renderReview(questions, summary = {}) {
             <strong>${correctAnswer}</strong>
           </div>
         </div>
-        <p>${escapeHtml(question.explanation || "No explanation available.")}</p>
+        <p class="review-explanation-text">${escapeHtml(question.explanation || "No explanation available.")}</p>
+        ${!question.is_correct && question.target_topic_id ? buildLearnItButtonHtml(question.target_topic_id, question.level, question.topic_tag) : ""}
       </article>
     `;
   }).join("");
@@ -3390,6 +3880,45 @@ function bindEvents() {
       return;
     }
 
+    const elimBtn = event.target.closest("[data-elim-index]");
+    if (elimBtn && !state.answered) {
+      const idx = Number(elimBtn.dataset.elimIndex);
+      const set = new Set(state.eliminatedOptionIndices || []);
+      if (set.has(idx)) set.delete(idx);
+      else set.add(idx);
+      state.eliminatedOptionIndices = Array.from(set);
+      syncEliminatedOptionRows();
+      return;
+    }
+
+    const dsScratchBtn = event.target.closest("[data-ds-stmt]");
+    if (dsScratchBtn) {
+      const stmt = dsScratchBtn.dataset.dsStmt;
+      const val = dsScratchBtn.dataset.dsVal;
+      if (stmt === "s1" || stmt === "s2") {
+        state.dsScratch[stmt] = state.dsScratch[stmt] === val ? null : val;
+        renderStructuredQuestionPanel(state.activeQuestion);
+      }
+      return;
+    }
+
+    const rnScratchBtn = event.target.closest("[data-rn-numeral]");
+    if (rnScratchBtn) {
+      const numeral = rnScratchBtn.dataset.rnNumeral;
+      const val = rnScratchBtn.dataset.rnVal;
+      if (numeral) {
+        state.rnScratch[numeral] = state.rnScratch[numeral] === val ? null : val;
+        renderStructuredQuestionPanel(state.activeQuestion);
+      }
+      return;
+    }
+
+    const catChipBtn = event.target.closest("[data-cat-chip-index]");
+    if (catChipBtn && !state.answered) {
+      submitAnswer(Number(catChipBtn.dataset.catChipIndex));
+      return;
+    }
+
     const answerButton = event.target.closest("[data-answer-index]");
     if (answerButton) {
       submitAnswer(Number(answerButton.dataset.answerIndex));
@@ -3420,6 +3949,17 @@ function bindEvents() {
     const mistakeReviewButton = event.target.closest("[data-mistake-review]");
     if (mistakeReviewButton) {
       markMistakeReviewed(Number(mistakeReviewButton.dataset.mistakeReview));
+      return;
+    }
+
+    const learnItButton = event.target.closest("[data-learn-topic-id]");
+    if (learnItButton) {
+      event.preventDefault();
+      openLearningNote(
+        learnItButton.dataset.learnTopicId || "",
+        learnItButton.dataset.learnLevel || "",
+        learnItButton.dataset.learnTopicTag || ""
+      );
     }
   });
 
@@ -3475,13 +4015,13 @@ function bindEvents() {
       }
     } else if (state.answerMode === "mcq") {
       const key = event.key.toUpperCase();
-      if (["A", "B", "C", "D"].includes(key)) {
+      if (["A", "B", "C", "D", "E"].includes(key)) {
         event.preventDefault();
         const idx = key.charCodeAt(0) - 65;
         if (idx < (state.activeQuestion.options?.length || 0)) {
           submitAnswer(idx);
         }
-      } else if (["1", "2", "3", "4"].includes(event.key)) {
+      } else if (["1", "2", "3", "4", "5"].includes(event.key)) {
         event.preventDefault();
         const idx = Number(event.key) - 1;
         if (idx < (state.activeQuestion.options?.length || 0)) {
@@ -4927,6 +5467,11 @@ async function boot() {
   } catch (e) {
     console.warn("EnglishApp initial pre-render warning:", e);
   }
+  try {
+    window.NumbersApp?.init?.("#numbersScreenContent");
+  } catch (e) {
+    console.warn("NumbersApp initial pre-render warning:", e);
+  }
   // Local IndexedDB is the primary history source. Server history, when
   // available, is only a background enhancement and never blocks the journal.
   void syncServerHistory().then(() => renderLocalJournal());
@@ -4944,11 +5489,26 @@ async function boot() {
     setScreen("english");
   } else if (initialHash === "progress" || (!initialHash && savedScreen === "progress")) {
     setScreen("progress");
+  } else if (initialHash === "voice" || (!initialHash && savedScreen === "voice")) {
+    setScreen("voice");
+  } else if (
+    initialHash === "learning" ||
+    initialHash === "numbers" ||
+    (!initialHash && (savedScreen === "learning" || savedScreen === "numbers"))
+  ) {
+    setScreen("learning");
   }
 
   window.addEventListener("hashchange", () => {
     const hash = (window.location.hash || "").replace(/^#/, "");
-    if (hash === "english" || hash === "progress" || hash === "practice") {
+    if (
+      hash === "english" ||
+      hash === "progress" ||
+      hash === "practice" ||
+      hash === "voice" ||
+      hash === "learning" ||
+      hash === "numbers"
+    ) {
       setScreen(hash);
     }
   });

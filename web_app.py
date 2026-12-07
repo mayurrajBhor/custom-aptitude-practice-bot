@@ -10,8 +10,9 @@ from pathlib import Path
 from typing import Any, Optional
 from uuid import uuid4
 
+import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -39,6 +40,7 @@ except Exception:
     english_generator = None
 
 from llm.common.mistakes import classify_mistake
+from voice_routes import GROQ_BASE_URL, _resolve_api_key, create_voice_router
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -65,6 +67,7 @@ INTERNAL_USER_ID = WEB_SINGLE_USER_ID
 
 app = FastAPI(title="Aptitude Practice Mini App", version="0.1.0")
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+app.include_router(create_voice_router())
 
 
 @app.middleware("http")
@@ -112,6 +115,16 @@ class RePracticeWeakRequest(BaseModel):
     target_count: Optional[int] = None
 
 
+class LearningDoubtChatRequest(BaseModel):
+    question: str
+    selectedText: Optional[str] = None
+    topicId: Optional[str] = None
+    topicTitle: Optional[str] = None
+    levelTitle: Optional[str] = None
+    noteContext: Optional[str] = None
+    history: list[dict[str, Any]] = Field(default_factory=list)
+
+
 
 SESSIONS: dict[str, dict[str, Any]] = {}
 ENGAGEMENT_SCHEMA_READY = False
@@ -129,7 +142,19 @@ TIME_LIMIT_OPTIONS = {0, 15, 30, 45, 60, 90, 120, 180}
 
 @app.get("/", include_in_schema=False)
 def index():
-    return FileResponse(WEB_DIR / "index.html")
+    return FileResponse(
+        WEB_DIR / "index.html",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
+
+
+@app.get("/numbers", include_in_schema=False)
+def numbers_page():
+    return RedirectResponse(url="/#learning")
 
 
 @app.get("/api/health")
@@ -291,6 +316,9 @@ def start_session(request: StartSessionRequest):
 
     session_id = uuid4().hex
     session_pattern_ids = request.pattern_ids or list(dict.fromkeys(item["pattern_id"] for item in session_items if item.get("pattern_id")))
+    is_numbers_adaptive = (not request.retry_mistakes) and any(
+        int(pid) in _ADAPTIVE_LOCAL_PATTERN_IDS for pid in session_pattern_ids if pid is not None
+    )
     session = {
         "id": session_id,
         "user_id": user_id,
@@ -300,6 +328,9 @@ def start_session(request: StartSessionRequest):
         "pattern_ids": session_pattern_ids,
         "pattern_names": pattern_names,
         "adaptive": request.adaptive and not request.retry_mistakes,
+        "is_numbers_adaptive": is_numbers_adaptive,
+        "adaptive_tier": 1,
+        "adaptive_streak": 0,
         "items": session_items,
         "queue": queue,
         "pool": prefilled_questions.copy(),
@@ -356,7 +387,7 @@ def next_question(session_id: str, background_tasks: BackgroundTasks):
     if not session["pool"]:
         raise HTTPException(status_code=500, detail="No pre-generated question is available. Please start a new session.")
 
-    question = session["pool"].pop(0)
+    question = _pop_next_session_question(session)
     question["question_number"] = session["current_index"] + 1
     question["saved"] = False
     session["current_question"] = question
@@ -368,19 +399,33 @@ def next_question(session_id: str, background_tasks: BackgroundTasks):
     return {"complete": False, "question": _question_public(session)}
 
 
+_OPTION_PREFIX_RE = re.compile(r"^[A-Ea-e]\)\s*")
+
+
+def _strip_option_prefix(val: Any) -> str:
+    return _OPTION_PREFIX_RE.sub("", str(val or "").strip(), count=1).strip()
+
+
+def _normalize_eval_text(val: Any) -> str:
+    text = str(val or "").replace("\u2212", "-").replace("\u2013", "-").lower()
+    return re.sub(r"\s+", "", text)
+
+
 def _parse_answer_number(val: Any) -> Optional[float]:
     if val is None:
         return None
-    s = str(val).strip().rstrip("%").replace(",", "")
-    m = re.match(r"^(\d+)\s*\((\d+)/(\d+)\)$", s)
+    s = _strip_option_prefix(val).replace("\u2212", "-").replace("\u2013", "-").strip().rstrip("%").replace(",", "")
+    m = re.match(r"^(-?\d+)\s*\((\d+)\s*/\s*(\d+)\)$", s)
     if m:
         w, n, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
-        return w + (n / d if d else 0)
-    m2 = re.match(r"^(\d+)\s+(\d+)/(\d+)$", s)
+        sign = -1 if w < 0 else 1
+        return w + sign * (n / d if d else 0)
+    m2 = re.match(r"^(-?\d+)\s+(\d+)\s*/\s*(\d+)$", s)
     if m2:
         w, n, d = int(m2.group(1)), int(m2.group(2)), int(m2.group(3))
-        return w + (n / d if d else 0)
-    m3 = re.match(r"^(-?\d+)/(\d+)$", s)
+        sign = -1 if w < 0 else 1
+        return w + sign * (n / d if d else 0)
+    m3 = re.match(r"^(-?\d+)\s*/\s*(\d+)$", s)
     if m3:
         n, d = int(m3.group(1)), int(m3.group(2))
         return n / d if d else None
@@ -393,44 +438,63 @@ def _parse_answer_number(val: Any) -> Optional[float]:
 def _evaluate_typed_answer(typed_answer: str, question: dict[str, Any]) -> tuple[bool, Optional[int]]:
     typed = str(typed_answer).strip()
     options = [str(opt) for opt in question.get("options", [])]
+    stripped_options = [_strip_option_prefix(opt) for opt in options]
     correct_idx = question.get("correct_option_index", 0)
     correct_str = options[correct_idx] if 0 <= correct_idx < len(options) else ""
+    correct_stripped = stripped_options[correct_idx] if 0 <= correct_idx < len(stripped_options) else ""
 
-    clean_typed = re.sub(r"\s+", "", typed.lower())
-    clean_correct = re.sub(r"\s+", "", correct_str.lower())
+    clean_typed = _normalize_eval_text(typed)
+    clean_correct_variants = {
+        _normalize_eval_text(correct_str),
+        _normalize_eval_text(correct_stripped),
+    }
 
-    # 1. Exact string match
-    if clean_typed == clean_correct:
+    is_categorical = (
+        not options
+        or bool(re.search(r"\bwhich of the following\b", str(question.get("question_text") or ""), re.I))
+        or not all(_parse_answer_number(opt) is not None for opt in stripped_options)
+    )
+
+    # 1. Categorical chip index (1..N) — evaluated before numeric distractor matching
+    #    so Numpad chips 1..5 match web/app.js isNumericQuestionOptions() parity.
+    if is_categorical and typed.isascii() and typed.isdigit():
+        digit_idx = int(typed) - 1
+        if 0 <= digit_idx < len(options):
+            return (digit_idx == correct_idx), digit_idx
+
+    # 2. Exact string match (with or without leading "A) " prefix)
+    if clean_typed in clean_correct_variants:
         return True, correct_idx
 
-    # 2. Match without percentage symbol
-    if clean_typed.rstrip("%") == clean_correct.rstrip("%"):
+    # 3. Match without percentage symbol
+    if clean_typed.rstrip("%") in {v.rstrip("%") for v in clean_correct_variants}:
         return True, correct_idx
 
-    # 3. Numeric / fraction value equivalence
+    # 4. Numeric / fraction value equivalence
     typed_num = _parse_answer_number(typed)
-    correct_num = _parse_answer_number(correct_str)
+    correct_num = _parse_answer_number(correct_stripped)
     if typed_num is not None and correct_num is not None:
         if math.isclose(typed_num, correct_num, rel_tol=1e-3, abs_tol=1e-3):
             return True, correct_idx
 
-    # 4. Check if typed matches one of the distractor options
-    for idx, opt in enumerate(options):
+    # 5. Check if typed matches one of the distractor options
+    for idx, (opt, opt_stripped) in enumerate(zip(options, stripped_options)):
         if idx == correct_idx:
             continue
-        clean_opt = re.sub(r"\s+", "", opt.lower())
-        if clean_typed == clean_opt or clean_typed.rstrip("%") == clean_opt.rstrip("%"):
+        clean_variants = {_normalize_eval_text(opt), _normalize_eval_text(opt_stripped)}
+        if clean_typed in clean_variants or clean_typed.rstrip("%") in {v.rstrip("%") for v in clean_variants}:
             return False, idx
-        opt_num = _parse_answer_number(opt)
+        opt_num = _parse_answer_number(opt_stripped)
         if typed_num is not None and opt_num is not None:
             if math.isclose(typed_num, opt_num, rel_tol=1e-3, abs_tol=1e-3):
                 return False, idx
 
-    # 5. If options are categorical/text and typed is 1-based index (1, 2, 3, 4)
-    if typed.isdigit() and not any(_parse_answer_number(opt) is not None for opt in options):
-        digit_idx = int(typed) - 1
-        if 0 <= digit_idx < len(options):
-            return (digit_idx == correct_idx), digit_idx
+    # 6. Match explicit option letter "A".."E" (e.g. "A", "b", "C)")
+    letter_match = re.match(r"^([a-eA-E])[).]?$", typed)
+    if letter_match:
+        letter_idx = ord(letter_match.group(1).upper()) - ord("A")
+        if 0 <= letter_idx < len(options):
+            return (letter_idx == correct_idx), letter_idx
 
     return False, None
 
@@ -470,6 +534,22 @@ def answer_question(session_id: str, request: AnswerRequest, background_tasks: B
         session["score"] += 1
     elif pattern_id:
         session["wrong_patterns"].append(pattern_id)
+
+    if session.get("is_numbers_adaptive") and not question.get("is_reinforcement"):
+        cur_tier = _normalize_numbers_tier(session.get("adaptive_tier", 1))
+        if is_correct:
+            streak = int(session.get("adaptive_streak") or 0) + 1
+            if streak >= 2 and cur_tier < 5:
+                next_idx = min(len(_NUMBERS_TIER_LADDER) - 1, _NUMBERS_TIER_LADDER.index(cur_tier) + 1)
+                session["adaptive_tier"] = _NUMBERS_TIER_LADDER[next_idx]
+                session["adaptive_streak"] = 0
+            else:
+                session["adaptive_tier"] = cur_tier
+                session["adaptive_streak"] = streak
+        else:
+            prev_idx = max(0, _NUMBERS_TIER_LADDER.index(cur_tier) - 1)
+            session["adaptive_tier"] = _NUMBERS_TIER_LADDER[prev_idx]
+            session["adaptive_streak"] = 0
 
     session["history"].append(
         _question_history_entry(
@@ -549,6 +629,7 @@ def answer_question(session_id: str, request: AnswerRequest, background_tasks: B
             time_taken_seconds=time_taken,
         )
 
+    note_meta = _question_note_metadata(question)
     return {
         "is_correct": is_correct,
         "correct_option_index": question["correct_option_index"],
@@ -567,6 +648,7 @@ def answer_question(session_id: str, request: AnswerRequest, background_tasks: B
         "repetition_queued": repetition_queued,
         "repetition_reason": repetition_reason,
         "mistake_classification": mistake_info,
+        **note_meta,
     }
 
 
@@ -718,6 +800,13 @@ def re_practice_weak(session_id: str, request: Optional[RePracticeWeakRequest] =
             "explanation": entry.get("explanation", ""),
             "difficulty": entry.get("difficulty", 3),
             "pattern_id": entry.get("pattern_id"),
+            "hybrid_type": entry.get("hybrid_type"),
+            "target_topic_id": entry.get("target_topic_id"),
+            "note_anchor": entry.get("note_anchor"),
+            "stage": entry.get("stage"),
+            "level": entry.get("level"),
+            "topic_tag": entry.get("topic_tag"),
+            "question_type": entry.get("question_type"),
             "saved": True,
         })
 
@@ -1561,20 +1650,291 @@ def _mistake_public(row):
     }
 
 
+_NUMBERS_TOPIC_META: dict[str, tuple[int, int, str]] = {
+    "l1-intro-digits": (1, 1, "Digits vs Numbers"),
+    "l1-place-face-expanded": (1, 1, "Place Value & Expanded Form"),
+    "l1-number-line-signs": (1, 1, "Number Line & 0 < x < 1"),
+    "l1-comparing-ordering": (1, 1, "Comparing & Ordering Numbers"),
+    "l1-absolute-value": (1, 1, "Absolute Value & Distance"),
+    "l2-number-system": (1, 2, "Complete Number System"),
+    "l2-pos-neg-integers": (1, 2, "Positive & Negative Integers"),
+    "l2-even-odd": (1, 2, "Even & Odd Numbers"),
+    "l2-prime-composite": (1, 2, "Prime & Composite Numbers"),
+    "l2-coprime": (1, 2, "Co-Prime Numbers"),
+    "l2-consecutive": (1, 2, "Consecutive Numbers"),
+    "l2-rational-irrational-decimals": (1, 2, "Rational & Repeating Decimals"),
+    "l3-four-operations": (1, 3, "Four Operations"),
+    "l3-signed-operations": (1, 3, "Signed Operations"),
+    "l3-number-properties": (1, 3, "Number Properties"),
+    "l3-bodmas": (1, 3, "BODMAS / Order of Operations"),
+    "l4-factors-multiples": (2, 4, "Factors & Multiples"),
+    "l4-prime-factorization": (2, 4, "Prime Factorization"),
+    "l4-common-hcf-lcm": (2, 4, "Common Factors, HCF & LCM"),
+    "l4-hcf-lcm-relation": (2, 4, "HCF × LCM & Applications"),
+    "l5-div-last-digits": (2, 5, "Divisibility: 2, 4, 5, 8, 10, 25, 100"),
+    "l5-div-digit-sum": (2, 5, "Divisibility: 3 & 9"),
+    "l5-div-7-11": (2, 5, "Divisibility: 7 & 11"),
+    "l5-div-composite": (2, 5, "Composite Divisibility & Primes"),
+    "l5-div-missing-digits": (2, 5, "Missing Digits & Quick Divisibility"),
+    "l6-prime-trees-unique": (2, 6, "Factor Trees & Unique Factorization"),
+    "l6-factor-count-sum-product": (2, 6, "Factor Count, Sum & Product"),
+    "l6-prime-applications": (2, 6, "Perfect Powers & Trailing Zeros"),
+}
+
+_LEGACY_VEDIC_ALIAS = {
+    4001: 3010,
+    4002: 3011,
+    4003: 3012,
+    4004: 3013,
+    4005: 3014,
+    4006: 3015,
+    4007: 3016,
+}
+
+
+def _infer_numbers_note_target(pattern_id: Any, hybrid_type: Optional[str] = None) -> Optional[str]:
+    subvariant = str(hybrid_type or "").partition("::")[2] or str(hybrid_type or "")
+    sub_lower = subvariant.strip().lower()
+    if subvariant in _NUMBERS_TOPIC_META:
+        return subvariant
+
+    try:
+        pid = int(pattern_id) if pattern_id is not None else None
+    except (TypeError, ValueError):
+        pid = None
+    if pid is None:
+        return None
+    pid = _LEGACY_VEDIC_ALIAS.get(pid, pid)
+
+    if pid == 5001:
+        if "ordering" in sub_lower:
+            return "l1-comparing-ordering"
+        if "sign" in sub_lower:
+            return "l3-signed-operations"
+        return "l2-number-system"
+    if pid == 5002:
+        return "l2-consecutive" if "consecutive" in sub_lower else "l2-even-odd"
+    if pid == 5003:
+        return "l4-prime-factorization" if "factorization" in sub_lower else "l2-prime-composite"
+    if pid == 5004:
+        return "l4-common-hcf-lcm" if "common_factors" in sub_lower else "l4-factors-multiples"
+    if pid == 5005:
+        if "3_9" in sub_lower:
+            return "l5-div-digit-sum"
+        if "missing_digit" in sub_lower:
+            return "l5-div-missing-digits"
+        if "combined" in sub_lower or "elimination" in sub_lower:
+            return "l5-div-composite"
+        return "l5-div-last-digits"
+    if pid == 5006:
+        if "grouping" in sub_lower or "remainder" in sub_lower:
+            return "l4-hcf-lcm-relation"
+        return "l4-common-hcf-lcm"
+    if pid == 5007:
+        if any(tok in sub_lower for tok in ("bell", "traffic", "interval")):
+            return "l4-hcf-lcm-relation"
+        return "l4-common-hcf-lcm"
+    if pid == 5008:
+        return "l4-hcf-lcm-relation"
+    if pid == 5009:
+        return "l3-signed-operations" if sub_lower == "signed_bodmas" else "l3-bodmas"
+
+    if pid == 3008:
+        if "3_9" in sub_lower:
+            return "l5-div-digit-sum"
+        if "11" in sub_lower:
+            return "l5-div-7-11"
+        if "combined" in sub_lower:
+            return "l5-div-composite"
+        return "l5-div-last-digits"
+    if pid == 3010:
+        return "l2-consecutive" if "consecutive" in sub_lower else "l2-even-odd"
+    if pid == 3011:
+        return "l2-coprime" if "coprime" in sub_lower else "l2-prime-composite"
+    if pid == 3012:
+        if any(tok in sub_lower for tok in ("total_number", "sum_of_factors", "factor_pairs")):
+            return "l6-factor-count-sum-product"
+        if "perfect_square" in sub_lower:
+            return "l6-prime-applications"
+        return "l4-factors-multiples"
+    if pid == 3013:
+        return "l4-common-hcf-lcm" if "common_multiples" in sub_lower else "l4-factors-multiples"
+    if pid == 3014:
+        if any(tok in sub_lower for tok in ("factorial", "perfect_power")):
+            return "l6-prime-applications"
+        if any(tok in sub_lower for tok in ("canonical", "distinct")):
+            return "l6-prime-trees-unique"
+        return "l4-prime-factorization"
+    if pid == 3015:
+        if any(tok in sub_lower for tok in ("remainder", "tiling")):
+            return "l4-hcf-lcm-relation"
+        return "l4-common-hcf-lcm"
+    if pid == 3016:
+        if any(tok in sub_lower for tok in ("product_formula", "remainder", "bell")):
+            return "l4-hcf-lcm-relation"
+        return "l4-common-hcf-lcm"
+
+    fallback_by_6000 = {
+        6001: "l1-intro-digits",
+        6002: "l2-number-system",
+        6003: "l3-bodmas",
+        6004: "l4-factors-multiples",
+        6005: "l5-div-last-digits",
+        6006: "l6-prime-trees-unique",
+        6007: "l2-number-system",
+    }
+    return fallback_by_6000.get(pid)
+
+
+def _question_note_metadata(question: dict[str, Any]) -> dict[str, Any]:
+    target_topic_id = question.get("target_topic_id") or _infer_numbers_note_target(
+        question.get("pattern_id"),
+        question.get("hybrid_type") or question.get("subvariant"),
+    )
+    meta_tuple = _NUMBERS_TOPIC_META.get(target_topic_id) if target_topic_id else None
+    note_anchor = question.get("note_anchor") or (f"note-{target_topic_id}" if target_topic_id else None)
+    stage = question.get("stage") if question.get("stage") is not None else (meta_tuple[0] if meta_tuple else None)
+    level = question.get("level") if question.get("level") is not None else (meta_tuple[1] if meta_tuple else None)
+    topic_tag = question.get("topic_tag") or (meta_tuple[2] if meta_tuple else None)
+    question_type = question.get("question_type") or ("PS" if target_topic_id else None)
+    return {
+        "target_topic_id": target_topic_id,
+        "note_anchor": note_anchor,
+        "stage": stage,
+        "level": level,
+        "topic_tag": topic_tag,
+        "question_type": question_type,
+    }
+
+
+_NUMBERS_PATTERN_IDS = set(range(6001, 6008))
+_GMAT_DAY_PATTERN_IDS = set(range(5001, 5056))
+_ADAPTIVE_LOCAL_PATTERN_IDS = _NUMBERS_PATTERN_IDS | _GMAT_DAY_PATTERN_IDS
+_NUMBERS_TIER_LADDER = (1, 3, 5)
+_NUMBERS_TIER_LABELS = {
+    1: "Foundation",
+    3: "600-Level",
+    5: "700+ Trap",
+}
+
+
+def _normalize_numbers_tier(value: Any) -> int:
+    try:
+        num = int(value or 1)
+    except (TypeError, ValueError):
+        return 1
+    if num <= 2:
+        return 1
+    if num <= 4:
+        return 3
+    return 5
+
+
+def _infer_question_type(question: dict[str, Any]) -> str:
+    explicit = str(question.get("question_type") or "").strip().upper()
+    if explicit in {"PS", "DS", "RN", "CL"}:
+        return explicit
+    text = str(question.get("question_text") or "")
+    opts = " ".join(str(o) for o in (question.get("options") or []))
+    if "Statement (1)" in text and "Statement (2)" in text and "ALONE is sufficient" in opts:
+        return "DS"
+    if re.search(r"(?:^|\n)\s*I\.", text) and re.search(r"(?:^|\n)\s*II\.", text):
+        return "RN"
+    if "classification check" in text.lower():
+        return "CL"
+    return "PS"
+
+
+def _numbers_difficulty_label(question: dict[str, Any]) -> Optional[str]:
+    pid = question.get("pattern_id")
+    try:
+        is_adaptive_q = pid is not None and int(pid) in _ADAPTIVE_LOCAL_PATTERN_IDS
+    except (TypeError, ValueError):
+        is_adaptive_q = False
+    if not is_adaptive_q and question.get("stage") is None:
+        return None
+    tier = _normalize_numbers_tier(question.get("difficulty", 1))
+    return _NUMBERS_TIER_LABELS.get(tier, "Foundation")
+
+
+def _pop_next_session_question(session: dict[str, Any]) -> dict[str, Any]:
+    pool = session["pool"]
+    if not session.get("is_numbers_adaptive") or not pool:
+        return pool.pop(0)
+    if pool[0].get("is_reinforcement"):
+        return pool.pop(0)
+
+    target_tier = _normalize_numbers_tier(session.get("adaptive_tier", 1))
+    non_reinf = [(idx, q) for idx, q in enumerate(pool) if not q.get("is_reinforcement")]
+    exact = [idx for idx, q in non_reinf if _normalize_numbers_tier(q.get("difficulty")) == target_tier]
+    if exact:
+        return pool.pop(exact[0])
+
+    # Try dynamically generating one fresh question at target_tier to replace a non-reinforcement Numbers slot
+    for idx, q in non_reinf:
+        pid = q.get("pattern_id")
+        try:
+            pid_int = int(pid) if pid is not None else None
+        except (TypeError, ValueError):
+            pid_int = None
+        if pid_int not in _ADAPTIVE_LOCAL_PATTERN_IDS:
+            continue
+        matching_item = next(
+            (it for it in session.get("items", []) if int(it.get("pattern_id") or 0) == pid_int),
+            {"pattern_id": pid_int, "name": q.get("pattern_name") or "", "topic_name": q.get("topic_name") or "Numbers", "description": ""},
+        )
+        p_info = {
+            "id": pid_int,
+            "name": matching_item.get("name") or q.get("pattern_name") or "",
+            "topic_name": matching_item.get("topic_name") or "Numbers",
+            "description": matching_item.get("description") or "",
+            "difficulty": target_tier,
+            "avoid_questions": list(session.get("used_question_texts", [])),
+        }
+        hybrid_val = q.get("hybrid_type") or matching_item.get("hybrid_type")
+        if hybrid_val:
+            p_info["hybrid_type"] = hybrid_val
+        fresh_qs, _ = generator.generate_batch([p_info], count=1, rephrase_hybrids=False)
+        if fresh_qs:
+            candidate = fresh_qs[0]
+            q_key = _question_key(candidate.get("question_text"))
+            if q_key not in session.get("used_question_keys", set()) and _normalize_numbers_tier(candidate.get("difficulty")) == target_tier:
+                session["used_question_keys"].add(q_key)
+                session["used_question_texts"].append(candidate.get("question_text", ""))
+                pool.pop(idx)
+                return candidate
+
+    best_idx = min(
+        (idx for idx, _ in non_reinf),
+        key=lambda i: (
+            abs(_normalize_numbers_tier(pool[i].get("difficulty")) - target_tier),
+            _normalize_numbers_tier(pool[i].get("difficulty")),
+            i,
+        ),
+        default=0,
+    )
+    return pool.pop(best_idx)
+
+
 def _question_public(session: dict[str, Any]):
     question = session["current_question"]
+    note_meta = _question_note_metadata(question)
+    note_meta["question_type"] = _infer_question_type(question)
     return {
         "question_number": question["question_number"],
         "total_questions": session["total_questions"],
         "question_text": question["question_text"],
         "options": question["options"],
         "difficulty": question.get("difficulty", 3),
+        "difficulty_label": _numbers_difficulty_label(question),
+        "adaptive_tier": session.get("adaptive_tier") if session.get("is_numbers_adaptive") else None,
         "pattern_id": question.get("pattern_id"),
         "hybrid_type": question.get("hybrid_type"),
         "score": session["score"],
         "correct_option_index": question.get("correct_option_index", 0),
         "is_reinforcement": bool(question.get("is_reinforcement")),
         "reinforcement_reason": question.get("reinforcement_reason"),
+        **note_meta,
     }
 
 
@@ -1598,6 +1958,7 @@ def _question_history_entry(
     if is_correct is None:
         is_correct = (selected_option_index == correct_option_index) if selected_option_index is not None else False
 
+    note_meta = _question_note_metadata(question)
     return {
         "question_number": question.get("question_number"),
         "question_text": question.get("question_text"),
@@ -1614,6 +1975,7 @@ def _question_history_entry(
         "time_taken": time_taken,
         "pattern_id": question.get("pattern_id"),
         "hybrid_type": question.get("hybrid_type"),
+        **note_meta,
     }
 
 
@@ -1663,8 +2025,16 @@ def _build_session_items(
         if variants:
             allowed_variants = selected_variants_by_pattern.get(int(pattern["id"]))
             if allowed_variants:
-                filtered = [variant for variant in variants if variant in allowed_variants]
-                invalid_variants = [variant for variant in allowed_variants if variant not in variants]
+                allowed_set = set(allowed_variants)
+                filtered = [
+                    variant
+                    for variant in variants
+                    if variant in allowed_set or variant.partition("::")[2] in allowed_set
+                ]
+                valid_tokens = set(variants) | {
+                    variant.partition("::")[2] for variant in variants if "::" in variant
+                }
+                invalid_variants = [variant for variant in allowed_variants if variant not in valid_tokens]
                 if invalid_variants:
                     raise HTTPException(
                         status_code=400,
@@ -1799,10 +2169,25 @@ def _fill_question_pool(session: dict[str, Any], batch_size: int = 3):
 
         patterns_info = []
         recent_by_pattern = {}
-        for item in selected_items:
+        for slot_pos, item in enumerate(selected_items):
             if item.get("source") == "local":
                 pattern = item
-                difficulty = item.get("difficulty", 2)
+                pid_val = pattern.get("id") or pattern.get("pattern_id")
+                try:
+                    is_numbers_local = pid_val is not None and int(pid_val) in _ADAPTIVE_LOCAL_PATTERN_IDS
+                except (TypeError, ValueError):
+                    is_numbers_local = False
+                if is_numbers_local and session.get("is_numbers_adaptive"):
+                    overall_pos = len(session["pool"]) + slot_pos
+                    ratio = overall_pos / max(1, session.get("total_questions") or target_pool_size)
+                    if ratio < 0.40:
+                        difficulty = 1
+                    elif ratio < 0.75:
+                        difficulty = 3
+                    else:
+                        difficulty = 5
+                else:
+                    difficulty = item.get("difficulty", 2)
                 avoid_questions = session.get("used_question_texts", [])
             else:
                 try:
@@ -2010,4 +2395,178 @@ def english_generate_drill(req: EnglishGenerateDrillRequest):
         target_difficulty=req.target_difficulty,
         avoid_questions=req.avoid_questions,
     )
+
+
+_LEARNING_GROQ_MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile")
+
+
+def _build_learning_tutor_system_prompt(req: LearningDoubtChatRequest) -> str:
+    topic_label = req.topicTitle or req.topicId or "GMAT Quant Numbers"
+    level_label = req.levelTitle or "Numbers Foundations"
+    parts = [
+        "You are an encouraging, crystal-clear GMAT Quant Tutor answering a student's question inside their study notes.",
+        f"Current Level: {level_label}",
+        f"Current Topic: {topic_label}" + (f" ({req.topicId})" if req.topicId else ""),
+    ]
+    if req.selectedText and req.selectedText.strip():
+        parts.append(f'Highlighted Excerpt the student selected:\n"""{req.selectedText.strip()[:1200]}"""')
+    if req.noteContext and req.noteContext.strip():
+        parts.append(f'Section Study Notes Context:\n"""{req.noteContext.strip()[:4000]}"""')
+    parts.append(
+        "Instructions:\n"
+        "1. Address the student's exact question and highlighted text directly.\n"
+        "2. Explain the core rule simply first, then walk through a quick concrete numeric example.\n"
+        "3. Call out relevant GMAT traps (such as 0, negative numbers, 0 < x < 1, non-integers, leading zeros, or co-prime divisors) when pertinent.\n"
+        "4. Write clean readable math symbols (a/b, ×, ÷, ≤, ≥, ≠, √, ², ³) — avoid raw LaTeX like \\frac or $$."
+    )
+    return "\n\n".join(parts)
+
+
+def _build_local_doubt_reply(req: LearningDoubtChatRequest) -> str:
+    question = (req.question or "").strip()
+    q_lower = question.lower()
+    topic_label = req.topicTitle or "this Numbers concept"
+    level_label = req.levelTitle or "Numbers Study Guide"
+    selected = (req.selectedText or "").strip()
+    note_context = (req.noteContext or "").strip()
+
+    raw_lines = [
+        re.sub(r"\s+", " ", line).strip(" -•*\t")
+        for line in re.split(r"[\r\n]+", note_context)
+    ]
+    lines = [line for line in raw_lines if len(line) >= 12]
+
+    keywords = {
+        tok
+        for tok in re.findall(r"[a-z0-9]+", f"{question} {selected}".lower())
+        if len(tok) >= 3 and tok not in {"this", "that", "what", "when", "where", "which", "with", "explain", "about", "simply", "example", "please", "from", "into", "your"}
+    }
+
+    wants_trap = any(w in q_lower for w in ("trap", "mistake", "trick", "careful", "watch", "wrong", "pitfall"))
+    wants_example = any(w in q_lower for w in ("example", "walk through", "walkthrough", "demo", "sample", "show"))
+
+    def _score_line(line: str) -> tuple[int, int]:
+        lower = line.lower()
+        kw_hits = sum(1 for kw in keywords if kw in lower)
+        intent_bonus = 0
+        if wants_trap and any(w in lower for w in ("trap", "never", "not ", "unless", "forgot", "forget", "warning", "watch")):
+            intent_bonus += 3
+        if wants_example and any(w in lower for w in ("example", "step", "check", "e.g.", "=", "÷", "×")):
+            intent_bonus += 3
+        return (kw_hits + intent_bonus, min(len(line), 160))
+
+    ranked = sorted(dict.fromkeys(lines), key=_score_line, reverse=True)
+    selected_points = ranked[:3]
+
+    sections: list[str] = [f"**{topic_label}** ({level_label})"]
+    if selected:
+        snippet = selected if len(selected) <= 220 else selected[:217].rstrip() + "..."
+        sections.append(f'Regarding your highlighted excerpt ("{snippet}"):')
+
+    if selected_points:
+        bullet_block = "\n".join(f"- {pt}" for pt in selected_points)
+        if wants_trap:
+            sections.append(f"**Key GMAT Traps & Safeguards from your notes:**\n{bullet_block}")
+        elif wants_example:
+            sections.append(f"**Worked Logic & Examples from your notes:**\n{bullet_block}")
+        else:
+            sections.append(f"**Core Breakdown from your notes:**\n{bullet_block}")
+    else:
+        sections.append(
+            "Focus on the exact definitions and boundary cases (0, negative integers, fractions between 0 and 1, and co-prime factor splits)."
+        )
+
+    if wants_trap:
+        sections.append(
+            "**Quick GMAT Check:** Before finalizing any answer in this topic, test boundary values like `0`, `1`, `-1`, and non-integers (`1/2`) unless the prompt explicitly states *positive integer*."
+        )
+    elif wants_example:
+        sections.append(
+            "**Quick Self-Test Tip:** Plug in small concrete numbers that satisfy all stated constraints, verify each step left-to-right, and confirm whether non-integers or negatives are allowed."
+        )
+    else:
+        sections.append(
+            "**Tutor Takeaway:** Anchor on the rule above, test one simple edge case (`0` or `-2` or `1/2` if allowed), and check the Topic Drill questions right below this note card."
+        )
+
+    return "\n\n".join(sections)
+
+
+def _sanitize_doubt_history(history: list[dict[str, Any]]) -> list[dict[str, str]]:
+    cleaned: list[dict[str, str]] = []
+    for item in (history or [])[-8:]:
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role") or "").strip().lower()
+        content = item.get("content")
+        if role in {"user", "assistant"} and isinstance(content, str) and content.strip():
+            cleaned.append({"role": role, "content": content.strip()[:2000]})
+    return cleaned
+
+
+@app.post("/api/learning/doubt-chat")
+async def learning_doubt_chat(req: LearningDoubtChatRequest):
+    question = (req.question or "").strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Please enter a question.")
+
+    api_key = _resolve_api_key()
+    if api_key:
+        system_prompt = _build_learning_tutor_system_prompt(req)
+        messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
+        messages.extend(_sanitize_doubt_history(req.history))
+
+        user_prompt = question
+        if req.selectedText and req.selectedText.strip():
+            user_prompt = f'Selected note text: "{req.selectedText.strip()[:600]}"\n\nStudent question: {question}'
+        messages.append({"role": "user", "content": user_prompt})
+
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        }
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                for model_id in _LEARNING_GROQ_MODELS:
+                    groq_payload = {
+                        "model": model_id,
+                        "messages": messages,
+                        "temperature": 0.3,
+                        "max_tokens": 1500,
+                        "stream": False,
+                    }
+                    if "gpt-oss" in model_id.lower():
+                        groq_payload["reasoning_effort"] = "low"
+                    resp = await client.post(
+                        f"{GROQ_BASE_URL}/chat/completions",
+                        headers=headers,
+                        json=groq_payload,
+                    )
+                    if resp.status_code in (401, 403):
+                        logging.warning("Groq authentication rejected for doubt-chat (%s); using local notes fallback.", resp.status_code)
+                        break
+                    if resp.status_code >= 400:
+                        logging.warning("Groq model %s returned %s for doubt-chat; trying fallback.", model_id, resp.status_code)
+                        continue
+                    data = resp.json()
+                    choices = data.get("choices") if isinstance(data, dict) else None
+                    first_choice = choices[0] if isinstance(choices, list) and choices else {}
+                    message = first_choice.get("message") if isinstance(first_choice, dict) else {}
+                    raw_content = message.get("content") if isinstance(message, dict) else ""
+                    content = str(raw_content or "").strip()
+                    if content:
+                        return {
+                            "reply": content,
+                            "source": "groq",
+                            "model": model_id,
+                            "topicId": req.topicId,
+                        }
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            logging.warning("Groq doubt-chat failed (%s); falling back to local notes assistant.", exc)
+
+    return {
+        "reply": _build_local_doubt_reply(req),
+        "source": "local-notes-assistant",
+        "topicId": req.topicId,
+    }
 
