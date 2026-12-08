@@ -2066,11 +2066,7 @@ h1 {
 }
 
 .segment::after {
-  inset: 0 0 0 auto;
-  width: 28%;
-  height: 100%;
-  border-radius: 0;
-  transform: none;
+  display: none;
 }
 
 .mode-badge {
@@ -3205,9 +3201,9 @@ body {
 }
 
 .app-nav {
-  position: sticky;
-  top: 8px;
-  z-index: 80;
+  position: relative;
+  top: auto;
+  z-index: 20;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
@@ -4678,8 +4674,8 @@ button.is-rippling > * {
   }
 
   .app-nav {
-    position: sticky;
-    top: 12px;
+    position: relative;
+    top: auto;
     right: auto;
     bottom: auto;
     left: auto;
@@ -5144,7 +5140,6 @@ button.is-rippling > * {
   width: 100%;
 }
 
-.numpad-submit-btn {
 .numpad-auto-status {
   display: flex;
   align-items: center;
@@ -7462,6 +7457,10 @@ button.is-rippling > * {
 
 .pattern-q-metrics {
   display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
 
 .question-history-summary:hover {
   text-decoration: underline;
@@ -7788,8 +7787,8 @@ button.is-rippling > * {
 
 .learning-return-banner {
   position: sticky;
-  top: 10px;
-  z-index: 45;
+  top: 8px;
+  z-index: 80;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -8093,4 +8092,303 @@ button.is-rippling > * {
 
 .numpad-categorical-chip:hover {
   border-color: var(--accent);
+}
+
+.feedback-actions {
+  display: grid;
+  gap: 8px;
+}
+
+/* Mobile-First Responsive Refinements Across All Tabs */
+@media (max-width: 759px) {
+  .app-shell {
+    padding: 8px 10px calc(22px + env(safe-area-inset-bottom));
+  }
+
+  .app-nav {
+    margin: 0 auto 8px;
+    padding: 4px;
+    gap: 4px;
+    border-radius: 14px;
+  }
+
+  .app-nav .tab {
+    min-height: 44px;
+    padding: 6px 2px;
+    border-radius: 10px;
+  }
+
+  .app-nav .tab span {
+    font-size: 11px;
+    line-height: 1.1;
+  }
+
+  .status-banner {
+    padding: 8px 11px;
+    font-size: 12px;
+    line-height: 1.35;
+    margin: 0 0 10px;
+  }
+
+  .mode-dock {
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+
+  .segment::after {
+    display: none;
+  }
+
+  .session-panel {
+    border-top: 2px solid var(--accent);
+  }
+
+  .progress-header {
+    gap: 10px;
+  }
+
+  .progress-header-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+
+  .progress-header-actions .quiet-button {
+    width: 100%;
+    justify-content: center;
+    text-align: center;
+    font-size: 12px;
+    padding: 8px 10px;
+  }
+
+  .advanced-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .advanced-kpi-card {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .advanced-kpi-card:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .kpi-icon {
+    width: 38px;
+    height: 38px;
+    font-size: 18px;
+    flex-shrink: 0;
+  }
+
+  .readiness-hero {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 16px;
+  }
+
+  .readiness-pillars {
+    width: 100%;
+    text-align: left;
+  }
+
+  .quadrant-matrix-grid,
+  .prescriptions-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .journal-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .journal-tab-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  /* Mobile-First Practice Question & Answer Layout */
+  .question-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .question-panel {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: 12px;
+    overflow-x: hidden;
+  }
+
+  .question-hud {
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .question-hud-card {
+    padding: 6px 7px;
+    border-radius: 10px;
+  }
+
+  .question-hud-card span {
+    font-size: 9.5px;
+  }
+
+  .question-hud-card strong {
+    font-size: 14px;
+  }
+
+  .question-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    overflow: visible;
+  }
+
+  .question-mode-switch {
+    margin-left: auto;
+  }
+
+  .question-mode-btn {
+    padding: 5px 8px;
+    font-size: 11.5px;
+  }
+
+  .progress-track {
+    margin: 8px 0 10px;
+  }
+
+  #questionText {
+    margin: 8px 0 12px;
+    font-size: 16.5px;
+    line-height: 1.48;
+    font-weight: 700;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+
+  .options-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    width: 100%;
+  }
+
+  .option-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: stretch;
+  }
+
+  .option-button {
+    min-height: 46px;
+    padding: 9px 11px;
+    font-size: 14.5px;
+  }
+
+  .option-elim-btn {
+    min-width: 38px;
+    min-height: 46px;
+  }
+
+  .numpad-display {
+    min-height: 46px;
+    padding: 8px 36px 8px 12px;
+    font-size: 21px;
+  }
+
+  .numpad-grid {
+    gap: 7px;
+  }
+
+  .numpad-key {
+    min-height: 46px;
+    border-radius: 10px;
+    font-size: 19px;
+  }
+
+  .numpad-footer {
+    display: grid;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .numpad-auto-status {
+    padding: 7px 10px;
+  }
+
+  .numpad-submit-btn {
+    width: auto;
+    min-height: 40px;
+    padding: 7px 14px;
+    font-size: 13px;
+    border-radius: 9px;
+  }
+
+  .feedback-panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 12px;
+    gap: 6px;
+  }
+
+  .feedback-panel h2 {
+    order: 1;
+    font-size: 16px;
+    margin-bottom: 0;
+  }
+
+  .answer-burst {
+    order: 2;
+  }
+
+  .feedback-actions {
+    order: 3;
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+    gap: 8px;
+    margin: 4px 0 6px;
+  }
+
+  .feedback-actions .quiet-button.full-width {
+    margin-top: 0;
+  }
+
+  #feedbackText {
+    order: 4;
+    font-size: 13.5px;
+    line-height: 1.48;
+    margin-bottom: 4px;
+  }
+
+  #autoAdvanceText {
+    order: 5;
+    margin: 2px 0 0;
+  }
+
+  .feedback-panel .primary-button,
+  .feedback-panel .quiet-button {
+    min-height: 44px;
+    padding: 9px 10px;
+    font-size: 13.5px;
+  }
 }

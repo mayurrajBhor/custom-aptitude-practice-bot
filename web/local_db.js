@@ -1,3 +1,4 @@
+(function () {
 /**
  * AptitudeLocalDB - Persistent On-Device Storage using IndexedDB
  * Handles local attempts, sessions, analytics aggregation, and JSON/CSV backup & restore.
@@ -1172,3 +1173,4 @@ if (typeof window !== "undefined") {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = AptitudeLocalDB;
 }
+})();

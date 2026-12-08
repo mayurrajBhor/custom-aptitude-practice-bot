@@ -1,3 +1,4 @@
+(function () {
 /**
  * AptitudeEnglishDB - Persistent On-Device Storage & Analytics for the English Section
  * Database Name: AptitudeEnglishDB
@@ -2569,3 +2570,4 @@ if (typeof window !== "undefined") {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = AptitudeEnglishDB;
 }
+})();

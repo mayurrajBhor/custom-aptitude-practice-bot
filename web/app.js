@@ -57,6 +57,8 @@ const state = {
   eliminatedOptionIndices: [],
   dsScratch: { s1: null, s2: null },
   rnScratch: {},
+  activeLearningModule: "numbers",
+  activeEnglishView: "basics",
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -399,10 +401,17 @@ function updateNumpadDisplay() {
   }
 }
 
+let lastNumpadTap = { key: "", ts: 0 };
+
 function appendNumpadKey(key) {
-  if (state.answered) {
+  if (state.answered || !state.activeQuestion || getEffectiveAnswerMode(state.activeQuestion) !== "numpad") {
     return;
   }
+  const now = Date.now();
+  if (lastNumpadTap.key === key && now - lastNumpadTap.ts < 35) {
+    return;
+  }
+  lastNumpadTap = { key, ts: now };
   if (state.numpadValue.length >= 14) {
     return;
   }
@@ -430,7 +439,6 @@ function appendNumpadKey(key) {
   playTone("tap");
   triggerHaptic("light");
   updateNumpadDisplay();
-  checkAutoSubmit();
   checkDigitInput();
 }
 
@@ -988,10 +996,7 @@ function setScreen(name) {
     void renderAdvancedProgressDashboard();
     void renderLocalJournal();
   } else if (screenName === "english") {
-    window.EnglishApp?.init();
-    if (window.EnglishApp && typeof window.EnglishApp.init === "function") {
-      window.EnglishApp.init();
-    }
+    setEnglishScreenView(state.activeEnglishView || "basics");
   } else if (screenName === "voice") {
     window.VoiceLab?.init?.();
   } else if (screenName === "learning") {
@@ -999,6 +1004,35 @@ function setScreen(name) {
     renderLearningReturnBanner();
   }
   window.NumbersApp?.syncVisibility?.();
+}
+
+function setEnglishScreenView(view = "basics") {
+  const chosen = view === "gmat-verbal" ? "gmat-verbal" : view === "vocabulary" ? "vocabulary" : "basics";
+  state.activeEnglishView = chosen;
+  try {
+    window.localStorage?.setItem("aptitudeEnglishView", chosen);
+  } catch {}
+
+  document.querySelectorAll("[data-english-view]").forEach((pill) => {
+    const active = pill.dataset.englishView === chosen;
+    pill.classList.toggle("is-active", active);
+    pill.setAttribute("aria-selected", active ? "true" : "false");
+  });
+
+  const basicsBox = $("#englishBasicsTabContent");
+  const vocabBox = $("#englishVocabTabContent");
+  const legacyBox = $("#englishScreenContent");
+  if (basicsBox) basicsBox.hidden = chosen !== "basics";
+  if (vocabBox) vocabBox.hidden = chosen !== "vocabulary";
+  if (legacyBox) legacyBox.hidden = chosen !== "gmat-verbal";
+
+  if (chosen === "basics") {
+    window.EnglishBasicsApp?.init?.("#englishBasicsTabContent");
+  } else if (chosen === "vocabulary") {
+    window.EnglishVocabApp?.init?.("#englishVocabTabContent");
+  } else {
+    window.EnglishApp?.init?.();
+  }
 }
 
 function getActiveScreenName() {
@@ -1814,7 +1848,7 @@ function preparePatternPracticeFromProgress(patternId) {
   state.activeTopicId = context.topic.id;
   state.selectedPatternIds = new Set([Number(context.pattern.id)]);
   state.selectedMode = "quick";
-  document.querySelectorAll("[data-mode]").forEach((button) => {
+  document.querySelectorAll("#modeSelector [data-mode]").forEach((button) => {
     button.classList.toggle("is-active", button.dataset.mode === "quick");
   });
   renderCatalog();
@@ -2081,7 +2115,8 @@ function renderSelection() {
   const variantCount = selected.reduce((sum, pattern) => sum + patternEffectiveVariantCount(pattern), 0);
   $("#variantCount").textContent = `${variantCount} variants`;
   $("#selectedPatternCount").textContent = selected.length;
-  $("#selectedModeLabel").textContent = `${MODE_CONFIG[state.selectedMode].label} · ${getTimeLimitSeconds()}s`;
+  const activeMode = MODE_CONFIG[state.selectedMode] || MODE_CONFIG.quick;
+  $("#selectedModeLabel").textContent = `${activeMode.label} · ${getTimeLimitSeconds()}s`;
   $("#startButton").disabled = selected.length === 0;
 
   $("#selectionList").innerHTML = selected.length
@@ -2469,7 +2504,7 @@ async function launchGameMode(gameId) {
   state.activeGameMode.onLaunch?.(state.gameState);
   state.selectedPatternIds = new Set(patternIds);
   state.selectedMode = "quick";
-  document.querySelectorAll("[data-mode]").forEach((button) => {
+  document.querySelectorAll("#modeSelector [data-mode]").forEach((button) => {
     button.classList.toggle("is-active", button.dataset.mode === "quick");
   });
   renderSelection();
@@ -2712,7 +2747,7 @@ async function startPracticeWithPatternIds(patternIds, options = {}) {
   const modeKey = options.mode || "quick";
   state.selectedPatternIds = new Set(usableIds);
   state.selectedMode = modeKey;
-  document.querySelectorAll("[data-mode]").forEach((button) => {
+  document.querySelectorAll("#modeSelector [data-mode]").forEach((button) => {
     button.classList.toggle("is-active", button.dataset.mode === modeKey);
   });
   renderSelection();
@@ -2873,6 +2908,7 @@ async function loadNextQuestion() {
   clearQuestionTimer();
   clearAnswerFeedback();
   state.answered = false;
+  state.activeQuestion = null;
   state.numpadValue = "";
   resetTypedAnswerPending();
   $("#nextButton").disabled = true;
@@ -3115,6 +3151,9 @@ function finalizeAnswerResponse(result, effectiveIndex) {
     }
   }
   $("#nextButton").disabled = false;
+  if (window.innerWidth <= 759) {
+    $("#feedbackPanel")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+  }
   if (result.complete) {
     window.setTimeout(() => loadProfile(), 250);
   }
@@ -3195,9 +3234,24 @@ async function submitAnswer(answerIndex) {
       }
       playTone("wrong");
       triggerHaptic("error");
+      const letter = String.fromCharCode(65 + answerIndex);
       const indicatorSub = $("#autoIndicatorSub");
       if (indicatorSub) {
         indicatorSub.textContent = "• Not correct yet! Keep trying";
+      }
+      if ($("#feedbackTitle")) {
+        $("#feedbackTitle").textContent = "Not quite — try another option";
+      }
+      if ($("#feedbackText")) {
+        $("#feedbackText").textContent = `Option ${letter} is incorrect and has been crossed out above. Select another option to continue.`;
+      }
+      const panel = $("#feedbackPanel");
+      if (panel) {
+        panel.classList.remove("is-correct", "is-wrong");
+        replayAnimation(panel, "is-wrong");
+        if (window.innerWidth <= 759) {
+          panel.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+        }
       }
       return;
     }
@@ -3823,22 +3877,25 @@ function bindEvents() {
       return;
     }
 
-    const modeButton = event.target.closest("[data-mode]");
-    if (modeButton) {
+    const modeButton = event.target.closest("#modeSelector [data-mode]");
+    if (modeButton && MODE_CONFIG[modeButton.dataset.mode]) {
       state.selectedMode = modeButton.dataset.mode;
-      document.querySelectorAll("[data-mode]").forEach((button) => button.classList.remove("is-active"));
+      document.querySelectorAll("#modeSelector [data-mode]").forEach((button) => button.classList.remove("is-active"));
       modeButton.classList.add("is-active");
       replayAnimation(modeButton, "is-pressing");
       renderSelection();
       return;
     }
 
+    const englishViewBtn = event.target.closest("[data-english-view]");
+    if (englishViewBtn) {
+      setEnglishScreenView(englishViewBtn.dataset.englishView || "basics");
+      return;
+    }
+
     const screenButton = event.target.closest("[data-screen-target]");
     if (screenButton) {
       setScreen(screenButton.dataset.screenTarget);
-      if (screenButton.dataset.screenTarget === "english") {
-        window.EnglishApp?.init();
-      }
       return;
     }
 
@@ -3852,7 +3909,8 @@ function bindEvents() {
     const numpadKey = event.target.closest("[data-numpad-key]");
     if (numpadKey) {
       event.preventDefault();
-      if (Date.now() - lastNumpadPointerTime < 350) {
+      numpadKey.blur?.();
+      if (state.answered || !state.activeQuestion || getEffectiveAnswerMode(state.activeQuestion) !== "numpad") {
         return;
       }
       const key = numpadKey.dataset.numpadKey;
@@ -3876,7 +3934,6 @@ function bindEvents() {
     if (numpadSubmitBtn && !numpadSubmitBtn.disabled) {
       event.preventDefault();
       submitTypedAnswer();
-      handleManualSubmitAttempt();
       return;
     }
 
@@ -3963,28 +4020,16 @@ function bindEvents() {
     }
   });
 
-  let lastNumpadPointerTime = 0;
-  const numpadGrid = $("#numpadGrid");
-  if (numpadGrid) {
-    numpadGrid.addEventListener("pointerdown", (event) => {
-      const keyBtn = event.target.closest("[data-numpad-key]");
-      if (keyBtn && !keyBtn.disabled) {
-        event.preventDefault();
-        lastNumpadPointerTime = Date.now();
-        const key = keyBtn.dataset.numpadKey;
-        if (key === "backspace") {
-          backspaceNumpad();
-        } else if (key === "clear") {
-          clearNumpad();
-        } else {
-          appendNumpadKey(key);
-        }
-      }
-    });
-  }
-
   window.addEventListener("keydown", (event) => {
-    if (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA") {
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+    if (
+      event.target.tagName === "INPUT" ||
+      event.target.tagName === "TEXTAREA" ||
+      event.target.tagName === "SELECT" ||
+      event.target.isContentEditable
+    ) {
       return;
     }
     const questionScreen = $("#questionScreen");
@@ -3995,7 +4040,8 @@ function bindEvents() {
       return;
     }
 
-    if (state.answerMode === "numpad") {
+    const effectiveMode = getEffectiveAnswerMode(state.activeQuestion);
+    if (effectiveMode === "numpad") {
       if ((event.key >= "0" && event.key <= "9") || event.key === "." || event.key === "-" || event.key === "/" || event.key === "%") {
         event.preventDefault();
         appendNumpadKey(event.key);
@@ -4010,10 +4056,12 @@ function bindEvents() {
         highlightKeyElement("clear");
       } else if (event.key === "Enter") {
         event.preventDefault();
+        if (document.activeElement && document.activeElement.closest?.("[data-numpad-key]")) {
+          document.activeElement.blur();
+        }
         submitTypedAnswer();
-        handleManualSubmitAttempt();
       }
-    } else if (state.answerMode === "mcq") {
+    } else if (effectiveMode === "mcq") {
       const key = event.key.toUpperCase();
       if (["A", "B", "C", "D", "E"].includes(key)) {
         event.preventDefault();
@@ -5461,16 +5509,18 @@ async function boot() {
   void renderLocalJournal();
   // Pre-initialize English section in background so DOM is ready immediately
   try {
-    if (window.EnglishApp && typeof window.EnglishApp.init === "function") {
-      window.EnglishApp.init();
+    const savedEnglishView = window.localStorage?.getItem("aptitudeEnglishView");
+    if (savedEnglishView === "gmat-verbal" || savedEnglishView === "vocabulary" || savedEnglishView === "basics") {
+      state.activeEnglishView = savedEnglishView;
     }
+    setEnglishScreenView(state.activeEnglishView);
   } catch (e) {
-    console.warn("EnglishApp initial pre-render warning:", e);
+    console.warn("English section initial pre-render warning:", e);
   }
   try {
     window.NumbersApp?.init?.("#numbersScreenContent");
   } catch (e) {
-    console.warn("NumbersApp initial pre-render warning:", e);
+    console.warn("Learning module initial pre-render warning:", e);
   }
   // Local IndexedDB is the primary history source. Server history, when
   // available, is only a background enhancement and never blocks the journal.
