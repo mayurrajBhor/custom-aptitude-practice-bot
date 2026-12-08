@@ -96,7 +96,7 @@
       },
       flash: { deck: [], idx: 0, flipped: false },
       quiz: { questions: [], idx: 0, answers: [], done: false },
-      sdr: { queue: [], idx: 0, revealed: false, done: false, reviewedCount: 0, againCount: 0, goodCount: 0, easyCount: 0, practiceEarly: false }
+      sdr: { queue: [], idx: 0, revealed: false, done: false, reviewedCount: 0, againCount: 0, goodCount: 0, easyCount: 0, practiceEarly: false, question: null, userAnswer: "", feedback: "" }
     },
     quiz: { phase: "setup", questions: [], currentIndex: 0, answers: [] },
     quizReturnContext: null
@@ -796,7 +796,7 @@
         .slice(0, 10);
     }
     state.vocab.sdr = {
-      queue: queue.map((w) => ({ ...w, _requeued: false })),
+      queue: dueWords,
       idx: 0,
       revealed: false,
       done: false,
@@ -804,10 +804,29 @@
       againCount: 0,
       goodCount: 0,
       easyCount: 0,
-      practiceEarly: Boolean(practiceEarly)
+      practiceEarly: Boolean(practiceEarly),
+      question: dueWords.length ? buildSdrQuestion(dueWords[0]) : null,
+      userAnswer: "",
+      feedback: ""
     };
     state.vocab.mode = "sdr";
     render();
+  }
+
+  function buildSdrQuestion(card) {
+    const types = ["spell-from-meaning", "meaning-from-word", "synonym-match"];
+    const type = types[Math.floor(Math.random() * types.length)];
+    if (type === "spell-from-meaning") {
+      return { type, prompt: `Type the word for: ${card.simpleMeaning || card.definition || ""}`, answer: String(card.word || "").toLowerCase().trim() };
+    }
+    if (type === "meaning-from-word") {
+      return { type, prompt: `Type the meaning of: ${card.word}`, answer: String(card.simpleMeaning || card.definition || "").toLowerCase().trim() };
+    }
+    const syns = (card.synonyms || []).filter(Boolean);
+    if (syns.length) {
+      return { type, prompt: `Give one synonym of: ${card.word}`, answer: syns.map((s) => String(s).toLowerCase().trim()) };
+    }
+    return { type: "spell-from-meaning", prompt: `Type the word for: ${card.simpleMeaning || card.definition || ""}`, answer: String(card.word || "").toLowerCase().trim() };
   }
 
   async function gradeVocabSdrWord(grade) {
@@ -846,6 +865,10 @@
     if (sdr.idx < sdr.queue.length - 1) {
       sdr.idx += 1;
       sdr.revealed = false;
+      const nextCard = state.vocab.words.find((w) => w.id === sdr.queue[sdr.idx].id) || sdr.queue[sdr.idx];
+      sdr.question = buildSdrQuestion(nextCard);
+      sdr.userAnswer = "";
+      sdr.feedback = "";
     } else {
       sdr.done = true;
     }
@@ -1195,7 +1218,7 @@
                     ${(card.synonyms || []).length ? `<div class="eng-syn-row"><strong>Synonyms:</strong> ${card.synonyms.map((s) => `<span class="eng-syn-chip is-syn">${escapeHtml(s)}</span>`).join("")}</div>` : ""}
                   </div>
                 `
-                    : `<p class="eng-flashcard-hint">Try to recall the plain meaning &amp; GMAT nuance first, then reveal to schedule your next SDR gap.</p>`
+                    : `<p class="eng-flashcard-hint">${escapeHtml((sdr.question && sdr.question.prompt) || "Try to recall...")}</p>`
                 }
               </div>
 
@@ -1204,8 +1227,12 @@
                   ? `
                 <div class="num-q-actions" style="justify-content:space-between;">
                   <button type="button" class="num-btn" data-engb-action="vocab-mode" data-engb-mode="list">Exit</button>
-                  <button type="button" class="num-btn num-btn-primary" data-engb-action="vocab-sdr-reveal">Reveal Meaning &amp; Grade SDR</button>
+                  <div style="display:flex;gap:8px;align-items:center;">
+                    <input type="text" id="sdr-answer-input" placeholder="Your answer" style="padding:6px 10px;" value="${escapeHtml(sdr.userAnswer || "")}" />
+                    <button type="button" class="num-btn num-btn-primary" data-engb-action="vocab-sdr-submit">Submit</button>
+                  </div>
                 </div>
+                ${sdr.feedback ? `<p style="margin:8px 0 0;color:${sdr.feedback === "Correct" ? "#16a34a" : "#dc2626"};font-weight:600;">${escapeHtml(sdr.feedback)}</p>` : ""}`
               `
                   : `
                 <div class="engv-sdr-grade-row" role="group" aria-label="Grade recall for Spaced Distance Revision">
@@ -2424,6 +2451,20 @@
       } else if (action === "vocab-sdr-reveal") {
         state.vocab.sdr.revealed = true;
         render();
+      } else if (action === "vocab-sdr-submit") {
+        const input = document.getElementById("sdr-answer-input");
+        const sdr = state.vocab.sdr;
+        const card = state.vocab.words.find((w) => w.id === sdr.queue[sdr.idx].id) || sdr.queue[sdr.idx];
+        const ans = String((input && input.value) || "").trim().toLowerCase();
+        const q = sdr.question;
+        let correct = false;
+        if (q) {
+          const expected = Array.isArray(q.answer) ? q.answer : [q.answer];
+          correct = expected.some((e) => String(e).toLowerCase().trim() === ans);
+        }
+        sdr.userAnswer = ans;
+        sdr.feedback = correct ? "Correct" : "Wrong";
+        void gradeVocabSdrWord(correct ? "easy" : "again");
       } else if (action === "vocab-sdr-grade") {
         const grade = btn.getAttribute("data-grade") || "good";
         void gradeVocabSdrWord(grade);
