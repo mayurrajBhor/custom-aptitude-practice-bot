@@ -18,8 +18,13 @@ def test_index_exposes_learning_return_banner_difficulty_and_structured_ui():
     assert 'id="questionDifficultyBadge"' in response.text
     assert 'id="questionFormatBadge"' in response.text
     assert 'id="questionStructuredPanel"' in response.text
-    assert 'numbers_app.js?v=5' in response.text
-    assert 'app.js?v=50' in response.text
+    assert '/static/numbers_app.js?v=' in response.text
+    assert '/static/app.js?v=' in response.text
+    assert 'data-english-view="basics"' in response.text
+    assert 'data-english-view="vocabulary"' in response.text
+    assert 'id="englishBasicsTabContent"' in response.text
+    assert 'id="englishVocabTabContent"' in response.text
+    assert 'id="englishBasicsScreenContent"' not in response.text
 
 
 def test_every_numbers_topic_has_all_three_difficulty_tiers():
@@ -118,3 +123,72 @@ def test_gmat_day1_session_also_starts_at_foundation():
     q1 = client.post(f"/api/session/{session_id}/next").json()["question"]
     assert q1["difficulty"] == 1
     assert q1["difficulty_label"] == "Foundation"
+
+
+def test_english_basics_vocab_crud_and_autofill_offline(tmp_path, monkeypatch):
+    monkeypatch.setattr(web_app, "_VOCAB_VAULT_PATH", tmp_path / "vocab.json")
+    monkeypatch.setattr(web_app, "_resolve_api_key", lambda: "")
+
+    get_resp = client.get("/api/english-basics/vocab")
+    assert get_resp.status_code == 200
+    initial_words = get_resp.json()["words"]
+    assert len(initial_words) >= 4
+
+    # Verify 2-part vocabulary split ("foundation" vs "gmat") in starter list
+    tracks = {w.get("track") for w in initial_words}
+    assert "foundation" in tracks and "gmat" in tracks
+
+    # Autofill known word from offline curated dictionary
+    af_resp = client.post("/api/english-basics/vocab/autofill", json={"word": "ubiquitous"})
+    assert af_resp.status_code == 200
+    af = af_resp.json()
+    assert af["word"].lower() == "ubiquitous"
+    assert af["track"] == "gmat"
+    assert af["simpleMeaning"]
+    assert af["source"] == "curated-dictionary"
+
+    # Load curated starter pack for foundation track
+    pack_resp = client.post("/api/english-basics/vocab/pack", json={"track": "foundation", "count": 3})
+    assert pack_resp.status_code == 200
+    assert len(pack_resp.json()["added"]) >= 1
+    assert all(w["track"] == "foundation" for w in pack_resp.json()["added"])
+
+    # Save personal word
+    save_resp = client.post(
+        "/api/english-basics/vocab",
+        json={
+            "word": "ephemeral",
+            "track": "gmat",
+            "partOfSpeech": "adjective",
+            "level": "GMAT Bridge",
+            "category": "Tone & Attitude",
+            "simpleMeaning": "Lasting for a very short time.",
+            "memoryTip": "E-phemeral -> fades fast like an evening breeze.",
+            "synonyms": ["short-lived", "fleeting"],
+        },
+    )
+    assert save_resp.status_code == 200
+    saved = save_resp.json()["item"]
+    assert saved["word"] == "ephemeral"
+    assert saved["track"] == "gmat"
+    assert saved["source"] == "personal"
+
+    # Patch mastered
+    patch_resp = client.patch(f"/api/english-basics/vocab/{saved['id']}", json={"mastered": True})
+    assert patch_resp.status_code == 200
+    assert patch_resp.json()["item"]["mastered"] is True
+
+    # Delete personal word
+    del_resp = client.delete(f"/api/english-basics/vocab/{saved['id']}")
+    assert del_resp.status_code == 200
+    assert not any(w["id"] == saved["id"] for w in del_resp.json()["words"])
+
+
+def test_english_basics_dynamic_question_contract(monkeypatch):
+    monkeypatch.setattr(web_app, "_resolve_api_key", lambda: "")
+    resp = client.post("/api/english-basics/questions/generate", json={"topicId": "e1-vowels", "count": 4, "avoidPrompts": []})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["source"] in ("groq-ai", "client-dynamic")
+    js_text = Path("web/english_basics_questions.js").read_text(encoding="utf-8")
+    assert "generateEnglishBasicsQuestions" in js_text

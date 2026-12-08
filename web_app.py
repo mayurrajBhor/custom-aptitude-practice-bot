@@ -4,6 +4,7 @@ import math
 import random
 import re
 import secrets
+import threading
 import time
 import logging
 from pathlib import Path
@@ -123,6 +124,66 @@ class LearningDoubtChatRequest(BaseModel):
     levelTitle: Optional[str] = None
     noteContext: Optional[str] = None
     history: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class VocabAutofillRequest(BaseModel):
+    word: str
+    preferredTrack: Optional[str] = "auto"
+
+
+class VocabUpsertRequest(BaseModel):
+    id: Optional[str] = None
+    word: str
+    track: Optional[str] = None
+    partOfSpeech: str = "word"
+    level: str = "Basic"
+    category: str = "Everyday Foundation"
+    simpleMeaning: str = ""
+    memoryTip: str = ""
+    exampleEveryday: str = ""
+    exampleGmat: str = ""
+    synonyms: list[str] = Field(default_factory=list)
+    antonyms: list[str] = Field(default_factory=list)
+    mastered: bool = False
+    source: str = "personal"
+    sdrStage: Optional[int] = None
+    sdrIntervalDays: Optional[int] = None
+    sdrNextReviewAt: Optional[str] = None
+    sdrLastReviewedAt: Optional[str] = None
+    sdrReviewCount: Optional[int] = None
+    sdrLastGrade: Optional[str] = None
+
+
+class VocabPatchRequest(BaseModel):
+    word: Optional[str] = None
+    track: Optional[str] = None
+    partOfSpeech: Optional[str] = None
+    level: Optional[str] = None
+    category: Optional[str] = None
+    simpleMeaning: Optional[str] = None
+    memoryTip: Optional[str] = None
+    exampleEveryday: Optional[str] = None
+    exampleGmat: Optional[str] = None
+    synonyms: Optional[list[str]] = None
+    antonyms: Optional[list[str]] = None
+    mastered: Optional[bool] = None
+    sdrStage: Optional[int] = None
+    sdrIntervalDays: Optional[int] = None
+    sdrNextReviewAt: Optional[str] = None
+    sdrLastReviewedAt: Optional[str] = None
+    sdrReviewCount: Optional[int] = None
+    sdrLastGrade: Optional[str] = None
+
+
+class VocabPackRequest(BaseModel):
+    track: str = "foundation"
+    count: int = 5
+
+
+class BasicsQuestionsGenerateRequest(BaseModel):
+    topicId: str = ""
+    count: int = 6
+    avoidPrompts: list[str] = Field(default_factory=list)
 
 
 
@@ -2400,11 +2461,23 @@ def english_generate_drill(req: EnglishGenerateDrillRequest):
 _LEARNING_GROQ_MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile")
 
 
+def _is_english_doubt_context(req: LearningDoubtChatRequest) -> bool:
+    tid = str(req.topicId or "").strip().lower()
+    lvl = str(req.levelTitle or "").strip().lower()
+    title = str(req.topicTitle or "").strip().lower()
+    return tid.startswith("e") or tid.startswith("vocab") or "english" in lvl or "vowel" in title or "consonant" in title
+
+
 def _build_learning_tutor_system_prompt(req: LearningDoubtChatRequest) -> str:
-    topic_label = req.topicTitle or req.topicId or "GMAT Quant Numbers"
-    level_label = req.levelTitle or "Numbers Foundations"
+    is_english = _is_english_doubt_context(req)
+    topic_label = req.topicTitle or req.topicId or ("English Basics" if is_english else "GMAT Quant Numbers")
+    level_label = req.levelTitle or ("English & Vocabulary Foundations" if is_english else "Numbers Foundations")
     parts = [
-        "You are an encouraging, crystal-clear GMAT Quant Tutor answering a student's question inside their study notes.",
+        (
+            "You are a friendly, crystal-clear English & GMAT Verbal Tutor helping a student learn English from the basics alongside GMAT preparation."
+            if is_english
+            else "You are an encouraging, crystal-clear GMAT Quant Tutor answering a student's question inside their study notes."
+        ),
         f"Current Level: {level_label}",
         f"Current Topic: {topic_label}" + (f" ({req.topicId})" if req.topicId else ""),
     ]
@@ -2412,21 +2485,30 @@ def _build_learning_tutor_system_prompt(req: LearningDoubtChatRequest) -> str:
         parts.append(f'Highlighted Excerpt the student selected:\n"""{req.selectedText.strip()[:1200]}"""')
     if req.noteContext and req.noteContext.strip():
         parts.append(f'Section Study Notes Context:\n"""{req.noteContext.strip()[:4000]}"""')
-    parts.append(
-        "Instructions:\n"
-        "1. Address the student's exact question and highlighted text directly.\n"
-        "2. Explain the core rule simply first, then walk through a quick concrete numeric example.\n"
-        "3. Call out relevant GMAT traps (such as 0, negative numbers, 0 < x < 1, non-integers, leading zeros, or co-prime divisors) when pertinent.\n"
-        "4. Write clean readable math symbols (a/b, ×, ÷, ≤, ≥, ≠, √, ², ³) — avoid raw LaTeX like \\frac or $$."
-    )
+    if is_english:
+        parts.append(
+            "Instructions:\n"
+            "1. Answer in plain, beginner-friendly English first without overwhelming jargon.\n"
+            "2. Give one simple everyday example sentence and, where helpful, one short GMAT-style usage note.\n"
+            "3. Point out common beginner traps (like sound vs spelling for 'a/an' or 'Y' acting as vowel vs consonant) when relevant."
+        )
+    else:
+        parts.append(
+            "Instructions:\n"
+            "1. Address the student's exact question and highlighted text directly.\n"
+            "2. Explain the core rule simply first, then walk through a quick concrete numeric example.\n"
+            "3. Call out relevant GMAT traps (such as 0, negative numbers, 0 < x < 1, non-integers, leading zeros, or co-prime divisors) when pertinent.\n"
+            "4. Write clean readable math symbols (a/b, ×, ÷, ≤, ≥, ≠, √, ², ³) — avoid raw LaTeX like \\frac or $$."
+        )
     return "\n\n".join(parts)
 
 
 def _build_local_doubt_reply(req: LearningDoubtChatRequest) -> str:
+    is_english = _is_english_doubt_context(req)
     question = (req.question or "").strip()
     q_lower = question.lower()
-    topic_label = req.topicTitle or "this Numbers concept"
-    level_label = req.levelTitle or "Numbers Study Guide"
+    topic_label = req.topicTitle or ("this English topic" if is_english else "this Numbers concept")
+    level_label = req.levelTitle or ("English Basics Study Guide" if is_english else "Numbers Study Guide")
     selected = (req.selectedText or "").strip()
     note_context = (req.noteContext or "").strip()
 
@@ -2473,10 +2555,16 @@ def _build_local_doubt_reply(req: LearningDoubtChatRequest) -> str:
             sections.append(f"**Core Breakdown from your notes:**\n{bullet_block}")
     else:
         sections.append(
-            "Focus on the exact definitions and boundary cases (0, negative integers, fractions between 0 and 1, and co-prime factor splits)."
+            "Focus on core sound vs. letter distinctions (5 vowels A/E/I/O/U, semi-vowel Y, and 21 consonants) and clear plain-English usage."
+            if is_english
+            else "Focus on the exact definitions and boundary cases (0, negative integers, fractions between 0 and 1, and co-prime factor splits)."
         )
 
-    if wants_trap:
+    if is_english:
+        sections.append(
+            "**Quick English Tip:** Always listen for the *starting sound* when choosing 'a' vs 'an' (e.g., *an hour* vs *a university*), and test each new vocabulary word in one short everyday sentence."
+        )
+    elif wants_trap:
         sections.append(
             "**Quick GMAT Check:** Before finalizing any answer in this topic, test boundary values like `0`, `1`, `-1`, and non-integers (`1/2`) unless the prompt explicitly states *positive integer*."
         )
@@ -2569,4 +2657,608 @@ async def learning_doubt_chat(req: LearningDoubtChatRequest):
         "source": "local-notes-assistant",
         "topicId": req.topicId,
     }
+
+
+_VOCAB_VAULT_PATH = Path(__file__).resolve().parent / "database" / "english_vocab_vault.json"
+_VOCAB_LOCK = threading.RLock()
+
+def _normalize_vocab_track(track: Optional[str], level: str = "", category: str = "") -> str:
+    raw_track = str(track or "").strip().lower()
+    if raw_track in ("foundation", "gmat"):
+        return raw_track
+    lvl = str(level or "").strip().lower()
+    cat = str(category or "").strip().lower()
+    if "gmat" in lvl or "700" in lvl or "argument" in cat or "tone" in cat or "precision" in cat or "business" in cat or "science" in cat:
+        return "gmat"
+    return "foundation"
+
+
+_STARTER_VOCAB_WORDS: list[dict[str, Any]] = [
+    # Part 1: Foundation Vocabulary (Everyday & General Use Anywhere)
+    {
+        "id": "vocab-starter-infer",
+        "word": "infer",
+        "track": "foundation",
+        "partOfSpeech": "verb",
+        "level": "Basic",
+        "category": "Everyday Foundation",
+        "simpleMeaning": "To figure out something indirectly from clues or facts, even when it is not said directly.",
+        "memoryTip": "INfer = take clues INside your mind as the listener or reader.",
+        "exampleEveryday": "From her wet umbrella, we can infer that it is raining outside.",
+        "exampleGmat": "Which of the following can be properly inferred from the survey results above?",
+        "synonyms": ["deduce", "conclude", "gather"],
+        "antonyms": ["guess", "assume blindly"],
+        "mastered": False,
+        "source": "starter",
+    },
+    {
+        "id": "vocab-starter-imply",
+        "word": "imply",
+        "track": "foundation",
+        "partOfSpeech": "verb",
+        "level": "Basic",
+        "category": "Everyday Foundation",
+        "simpleMeaning": "To suggest or hint at something indirectly without saying it outright (done by a speaker or writer).",
+        "memoryTip": "Speakers IMply; listeners INfer — don't mix the direction.",
+        "exampleEveryday": "His silence seemed to imply that he disagreed with the plan.",
+        "exampleGmat": "The report implies that lower prices alone did not drive the revenue increase.",
+        "synonyms": ["suggest", "hint", "indicate"],
+        "antonyms": ["state explicitly"],
+        "mastered": False,
+        "source": "starter",
+    },
+    {
+        "id": "vocab-starter-pragmatic",
+        "word": "pragmatic",
+        "track": "foundation",
+        "partOfSpeech": "adjective",
+        "level": "Basic",
+        "category": "Everyday Foundation",
+        "simpleMeaning": "Focused on practical, workable results rather than ideal theories.",
+        "memoryTip": "PRAGmatic sounds like PRACTical.",
+        "exampleEveryday": "She took a pragmatic approach to finish the project with the team she already had.",
+        "exampleGmat": "Management chose a pragmatic cost-cutting schedule over an idealized expansion.",
+        "synonyms": ["practical", "realistic", "sensible"],
+        "antonyms": ["idealistic", "impractical"],
+        "mastered": False,
+        "source": "starter",
+    },
+    {
+        "id": "vocab-starter-feasible",
+        "word": "feasible",
+        "track": "foundation",
+        "partOfSpeech": "adjective",
+        "level": "Basic",
+        "category": "Everyday Foundation",
+        "simpleMeaning": "Possible and realistic to do with available time, money, or tools.",
+        "memoryTip": "Feasible = DOable without breaking reality.",
+        "exampleEveryday": "Is it feasible to catch the 7 AM train if we wake up at 6?",
+        "exampleGmat": "Without fresh capital, expanding into three countries this year is not financially feasible.",
+        "synonyms": ["viable", "achievable", "practical"],
+        "antonyms": ["impossible", "unrealistic"],
+        "mastered": False,
+        "source": "starter",
+    },
+    {
+        "id": "vocab-starter-ambiguous",
+        "word": "ambiguous",
+        "track": "foundation",
+        "partOfSpeech": "adjective",
+        "level": "Basic",
+        "category": "Everyday Foundation",
+        "simpleMeaning": "Unclear because it can be understood in more than one way.",
+        "memoryTip": "AMBI = both/two ways -> unclear which meaning is meant.",
+        "exampleEveryday": "The text message 'See you soon' was ambiguous because it didn't say which day.",
+        "exampleGmat": "GMAT trap choices often exploit ambiguous pronouns like 'they' or 'it'.",
+        "synonyms": ["vague", "unclear", "open to interpretation"],
+        "antonyms": ["clear", "explicit", "definite"],
+        "mastered": False,
+        "source": "starter",
+    },
+    {
+        "id": "vocab-starter-candid",
+        "word": "candid",
+        "track": "foundation",
+        "partOfSpeech": "adjective",
+        "level": "Basic",
+        "category": "Everyday Foundation",
+        "simpleMeaning": "Honest, direct, and saying what you really think without hiding things.",
+        "memoryTip": "Think of a 'candid photo' — unposed, natural, and real.",
+        "exampleEveryday": "I asked my mentor for candid feedback on my resume.",
+        "exampleGmat": "In a candid assessment, the author admits the earlier experiment had flaws.",
+        "synonyms": ["honest", "frank", "straightforward"],
+        "antonyms": ["evasive", "guarded", "insincere"],
+        "mastered": False,
+        "source": "starter",
+    },
+    # Part 2: GMAT-Specific Vocabulary (CR Arguments, RC Tone & High-Precision)
+    {
+        "id": "vocab-starter-corroborate",
+        "word": "corroborate",
+        "track": "gmat",
+        "partOfSpeech": "verb",
+        "level": "GMAT Bridge",
+        "category": "Argument & Logic",
+        "simpleMeaning": "To confirm or strengthen a claim, theory, or report using separate new evidence.",
+        "memoryTip": "Co-ROBORATE = add robustness/strength together with extra proof.",
+        "exampleEveryday": "Two witnesses corroborated the driver's account of the accident.",
+        "exampleGmat": "Recent fossil discoveries corroborate the hypothesis proposed by earlier researchers.",
+        "synonyms": ["confirm", "verify", "substantiate"],
+        "antonyms": ["refute", "contradict"],
+        "mastered": False,
+        "source": "starter",
+    },
+    {
+        "id": "vocab-starter-mitigate",
+        "word": "mitigate",
+        "track": "gmat",
+        "partOfSpeech": "verb",
+        "level": "GMAT Bridge",
+        "category": "Argument & Logic",
+        "simpleMeaning": "To make a problem, risk, or harm less severe (without eliminating it completely).",
+        "memoryTip": "MITIgate -> make a situation MILDer, not erase it completely.",
+        "exampleEveryday": "Wearing a helmet helps mitigate the risk of head injury while cycling.",
+        "exampleGmat": "New safety rules were introduced to mitigate potential supply-chain delays.",
+        "synonyms": ["lessen", "alleviate", "reduce"],
+        "antonyms": ["worsen", "exacerbate"],
+        "mastered": False,
+        "source": "starter",
+    },
+    {
+        "id": "vocab-starter-exacerbate",
+        "word": "exacerbate",
+        "track": "gmat",
+        "partOfSpeech": "verb",
+        "level": "GMAT Bridge",
+        "category": "Argument & Logic",
+        "simpleMeaning": "To make a bad situation, problem, or negative feeling noticeably worse.",
+        "memoryTip": "EX-ACER-BATE -> exact opposite of mitigate; makes it bitter/worse.",
+        "exampleEveryday": "Skipping sleep will only exacerbate your tiredness tomorrow.",
+        "exampleGmat": "Raising ticket prices during a downturn may exacerbate the decline in attendance.",
+        "synonyms": ["aggravate", "intensify", "worsen"],
+        "antonyms": ["mitigate", "alleviate", "ease"],
+        "mastered": False,
+        "source": "starter",
+    },
+    {
+        "id": "vocab-starter-undermine",
+        "word": "undermine",
+        "track": "gmat",
+        "partOfSpeech": "verb",
+        "level": "GMAT Bridge",
+        "category": "Argument & Logic",
+        "simpleMeaning": "To weaken an argument, confidence, or plan gradually (often appearing in GMAT CR 'Weaken' stems).",
+        "memoryTip": "Dig UNDER a foundation to weaken what stands on top.",
+        "exampleEveryday": "Constant interruptions undermine your focus during study sessions.",
+        "exampleGmat": "Which finding, if true, would most seriously undermine the consultant's recommendation?",
+        "synonyms": ["weaken", "erode", "subvert"],
+        "antonyms": ["bolster", "reinforce", "strengthen"],
+        "mastered": False,
+        "source": "starter",
+    },
+    {
+        "id": "vocab-starter-ambivalent",
+        "word": "ambivalent",
+        "track": "gmat",
+        "partOfSpeech": "adjective",
+        "level": "GMAT Bridge",
+        "category": "Tone & Attitude",
+        "simpleMeaning": "Having mixed or conflicting feelings (both positive and negative) at the same time — NOT 'uncaring'.",
+        "memoryTip": "AMBI (both) + VALENT (value/strength on BOTH sides) != indifferent (zero caring).",
+        "exampleEveryday": "She felt ambivalent about moving away: excited for the new job, yet sad to leave family.",
+        "exampleGmat": "The author's tone toward automation is ambivalent rather than purely critical.",
+        "synonyms": ["conflicted", "mixed", "torn"],
+        "antonyms": ["indifferent", "certain", "decisive"],
+        "mastered": False,
+        "source": "starter",
+    },
+    {
+        "id": "vocab-starter-equivocal",
+        "word": "equivocal",
+        "track": "gmat",
+        "partOfSpeech": "adjective",
+        "level": "GMAT 700+",
+        "category": "Precision & Scope",
+        "simpleMeaning": "Deliberately unclear or leaving two interpretations open so the speaker avoids a firm 'yes' or 'no'.",
+        "memoryTip": "EQUI (equal) + VOCAL (voice) = giving equal voice to yes AND no so you can't pin them down.",
+        "exampleEveryday": "His equivocal answer made it hard to tell whether he accepted the invitation.",
+        "exampleGmat": "Empirical studies on the policy remain equivocal, supporting neither total praise nor rejection.",
+        "synonyms": ["evasive", "noncommittal", "ambiguous"],
+        "antonyms": ["unequivocal", "explicit", "clear-cut"],
+        "mastered": False,
+        "source": "starter",
+    },
+]
+
+
+def _enrich_vocab_item(item: dict[str, Any]) -> dict[str, Any]:
+    out = dict(item)
+    out["track"] = _normalize_vocab_track(out.get("track"), str(out.get("level") or ""), str(out.get("category") or ""))
+    try:
+        out["sdrStage"] = max(0, int(out.get("sdrStage") or 0))
+    except (TypeError, ValueError):
+        out["sdrStage"] = 0
+    try:
+        out["sdrIntervalDays"] = max(1, int(out.get("sdrIntervalDays") or 1))
+    except (TypeError, ValueError):
+        out["sdrIntervalDays"] = 1
+    out["sdrNextReviewAt"] = out.get("sdrNextReviewAt") or None
+    out["sdrLastReviewedAt"] = out.get("sdrLastReviewedAt") or None
+    try:
+        out["sdrReviewCount"] = max(0, int(out.get("sdrReviewCount") or 0))
+    except (TypeError, ValueError):
+        out["sdrReviewCount"] = 0
+    out["sdrLastGrade"] = str(out.get("sdrLastGrade") or "")
+    return out
+
+
+def _read_vocab_vault() -> list[dict[str, Any]]:
+    with _VOCAB_LOCK:
+        if not _VOCAB_VAULT_PATH.exists():
+            _VOCAB_VAULT_PATH.parent.mkdir(parents=True, exist_ok=True)
+            _VOCAB_VAULT_PATH.write_text(json.dumps(_STARTER_VOCAB_WORDS, indent=2, ensure_ascii=False), encoding="utf-8")
+            return [_enrich_vocab_item(item) for item in _STARTER_VOCAB_WORDS]
+        try:
+            data = json.loads(_VOCAB_VAULT_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return [_enrich_vocab_item(item) for item in data if isinstance(item, dict)]
+        except Exception as exc:
+            logging.warning("Could not parse vocab vault (%s); returning starter list.", exc)
+        return [_enrich_vocab_item(item) for item in _STARTER_VOCAB_WORDS]
+
+
+def _write_vocab_vault(items: list[dict[str, Any]]) -> None:
+    with _VOCAB_LOCK:
+        _VOCAB_VAULT_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _VOCAB_VAULT_PATH.write_text(json.dumps(items, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def _extract_json_object(text: str) -> Optional[dict[str, Any]]:
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    fenced = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", raw)
+    if fenced:
+        raw = fenced.group(1).strip()
+    start = raw.find("{")
+    end = raw.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        return None
+    try:
+        parsed = json.loads(raw[start:end + 1])
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        return None
+
+
+def _map_curated_entry(item: dict[str, Any], source: str = "curated-dictionary") -> dict[str, Any]:
+    lvl_num = int(item.get("level") or 1)
+    raw_cat = str(item.get("category") or "Everyday Foundation")
+    is_foundation = lvl_num <= 1 and ("Foundation" in raw_cat or "Author Tone" in raw_cat or "Everyday" in raw_cat)
+    level_str = "Basic" if lvl_num <= 1 else ("GMAT 700+" if lvl_num >= 3 else "GMAT Bridge")
+    cat_mapped = (
+        "Everyday Foundation"
+        if is_foundation
+        else ("Tone & Attitude" if "Tone" in raw_cat else ("Argument & Logic" if "Argument" in raw_cat else "Precision & Scope"))
+    )
+    track = "foundation" if (is_foundation or level_str == "Basic") else "gmat"
+    return {
+        "word": item["word"],
+        "track": track,
+        "partOfSpeech": item.get("part_of_speech") or "word",
+        "level": level_str,
+        "category": cat_mapped,
+        "simpleMeaning": item.get("definition") or "",
+        "memoryTip": item.get("memory_aid") or item.get("root_prefix_suffix") or "",
+        "exampleEveryday": item.get("example_sentence") or "",
+        "exampleGmat": item.get("business_example") or "",
+        "synonyms": list(item.get("synonyms") or [])[:4],
+        "antonyms": list(item.get("antonyms") or [])[:3],
+        "source": source,
+    }
+
+
+def _lookup_curated_vocab(word: str) -> Optional[dict[str, Any]]:
+    try:
+        from database.english_data import VOCABULARY_ITEMS
+    except Exception:
+        return None
+    target = word.strip().lower()
+    for item in VOCABULARY_ITEMS:
+        if str(item.get("word") or "").strip().lower() == target:
+            return _map_curated_entry(item, "curated-dictionary")
+    return None
+
+
+@app.get("/api/english-basics/vocab")
+def get_english_basics_vocab():
+    return {"words": _read_vocab_vault()}
+
+
+@app.post("/api/english-basics/vocab/autofill")
+async def autofill_english_basics_vocab(req: VocabAutofillRequest):
+    clean_word = re.sub(r"\s+", " ", (req.word or "").strip())
+    if not clean_word or len(clean_word) > 64:
+        raise HTTPException(status_code=400, detail="Enter a valid word (1–64 characters).")
+
+    pref = str(req.preferredTrack or "auto").strip().lower()
+    api_key = _resolve_api_key()
+    if api_key:
+        prompt = (
+            f'Generate a beginner-friendly and GMAT-useful vocabulary study entry for the English word: "{clean_word}".\n'
+            'Classify "track" as "foundation" if it is an everyday high-utility word needed in general life/reading/emails, '
+            'or "gmat" if it is primarily an academic/formal GMAT CR, RC, or argument-precision word.\n'
+            "Return ONLY a single valid JSON object with these exact keys:\n"
+            '{\n'
+            '  "word": "<base word>",\n'
+            '  "track": "foundation | gmat",\n'
+            '  "partOfSpeech": "verb | noun | adjective | adverb | phrase",\n'
+            '  "level": "Basic | GMAT Bridge | GMAT 700+",\n'
+            '  "category": "Everyday Foundation | Argument & Logic | Tone & Attitude | Precision & Scope",\n'
+            '  "simpleMeaning": "<clear 1-sentence plain English meaning>",\n'
+            '  "memoryTip": "<short memorable root/prefix or sound trick>",\n'
+            '  "exampleEveryday": "<simple daily-life sentence using the word>",\n'
+            '  "exampleGmat": "<short GMAT-style business/logic sentence using the word>",\n'
+            '  "synonyms": ["word1", "word2", "word3"],\n'
+            '  "antonyms": ["word1", "word2"]\n'
+            '}'
+        )
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                for model_id in _LEARNING_GROQ_MODELS:
+                    payload = {
+                        "model": model_id,
+                        "messages": [
+                            {"role": "system", "content": "You return concise, accurate JSON vocabulary cards for an English & GMAT learner. Output JSON only."},
+                            {"role": "user", "content": prompt},
+                        ],
+                        "temperature": 0.2,
+                        "max_tokens": 500,
+                        "stream": False,
+                    }
+                    if "gpt-oss" in model_id.lower():
+                        payload["reasoning_effort"] = "low"
+                    resp = await client.post(f"{GROQ_BASE_URL}/chat/completions", headers=headers, json=payload)
+                    if resp.status_code in (401, 403):
+                        break
+                    if resp.status_code >= 400:
+                        continue
+                    data = resp.json()
+                    content = (
+                        ((data.get("choices") or [{}])[0].get("message") or {}).get("content")
+                        if isinstance(data, dict)
+                        else ""
+                    )
+                    parsed = _extract_json_object(str(content or ""))
+                    if parsed and parsed.get("simpleMeaning"):
+                        lvl_str = str(parsed.get("level") or ("Basic" if pref == "foundation" else "GMAT Bridge")).strip()
+                        cat_str = str(parsed.get("category") or ("Everyday Foundation" if pref == "foundation" else "Argument & Logic")).strip()
+                        resolved_track = pref if pref in ("foundation", "gmat") else _normalize_vocab_track(parsed.get("track"), lvl_str, cat_str)
+                        return {
+                            "word": str(parsed.get("word") or clean_word).strip(),
+                            "track": resolved_track,
+                            "partOfSpeech": str(parsed.get("partOfSpeech") or "word").strip(),
+                            "level": lvl_str,
+                            "category": cat_str,
+                            "simpleMeaning": str(parsed.get("simpleMeaning") or "").strip(),
+                            "memoryTip": str(parsed.get("memoryTip") or "").strip(),
+                            "exampleEveryday": str(parsed.get("exampleEveryday") or "").strip(),
+                            "exampleGmat": str(parsed.get("exampleGmat") or "").strip(),
+                            "synonyms": [str(s).strip() for s in (parsed.get("synonyms") or []) if str(s).strip()][:4],
+                            "antonyms": [str(a).strip() for a in (parsed.get("antonyms") or []) if str(a).strip()][:3],
+                            "source": "groq-ai",
+                        }
+        except Exception as exc:
+            logging.warning("Vocab autofill via Groq failed (%s); falling back.", exc)
+
+    curated = _lookup_curated_vocab(clean_word)
+    if curated:
+        if pref in ("foundation", "gmat"):
+            curated["track"] = pref
+        return curated
+
+    fallback_track = pref if pref in ("foundation", "gmat") else "foundation"
+    return {
+        "word": clean_word,
+        "track": fallback_track,
+        "partOfSpeech": "word",
+        "level": "Basic" if fallback_track == "foundation" else "GMAT Bridge",
+        "category": "Everyday Foundation" if fallback_track == "foundation" else "Argument & Logic",
+        "simpleMeaning": "",
+        "memoryTip": "",
+        "exampleEveryday": "",
+        "exampleGmat": "",
+        "synonyms": [],
+        "antonyms": [],
+        "source": "manual-template",
+    }
+
+
+@app.post("/api/english-basics/vocab")
+def upsert_english_basics_vocab(req: VocabUpsertRequest):
+    clean_word = re.sub(r"\s+", " ", (req.word or "").strip())
+    if not clean_word:
+        raise HTTPException(status_code=400, detail="Word cannot be empty.")
+
+    with _VOCAB_LOCK:
+        items = _read_vocab_vault()
+        slug = re.sub(r"[^a-z0-9]+", "-", clean_word.lower()).strip("-") or uuid4().hex[:8]
+        existing_idx = next(
+            (
+                idx
+                for idx, item in enumerate(items)
+                if (req.id and item.get("id") == req.id)
+                or str(item.get("word") or "").strip().lower() == clean_word.lower()
+            ),
+            None,
+        )
+        resolved_level = (req.level or "Basic").strip()
+        resolved_cat = (req.category or "Everyday Foundation").strip()
+        resolved_track = _normalize_vocab_track(req.track, resolved_level, resolved_cat)
+        existing = items[existing_idx] if existing_idx is not None else {}
+        entry = {
+            "id": (existing["id"] if existing_idx is not None else (req.id or f"vocab-{slug}")),
+            "word": clean_word,
+            "track": resolved_track,
+            "partOfSpeech": (req.partOfSpeech or "word").strip(),
+            "level": resolved_level,
+            "category": resolved_cat,
+            "simpleMeaning": (req.simpleMeaning or "").strip(),
+            "memoryTip": (req.memoryTip or "").strip(),
+            "exampleEveryday": (req.exampleEveryday or "").strip(),
+            "exampleGmat": (req.exampleGmat or "").strip(),
+            "synonyms": [str(s).strip() for s in (req.synonyms or []) if str(s).strip()][:5],
+            "antonyms": [str(a).strip() for a in (req.antonyms or []) if str(a).strip()][:5],
+            "mastered": bool(req.mastered),
+            "source": "personal" if existing_idx is None else existing.get("source", "personal"),
+            "sdrStage": req.sdrStage if req.sdrStage is not None else existing.get("sdrStage", 0),
+            "sdrIntervalDays": req.sdrIntervalDays if req.sdrIntervalDays is not None else existing.get("sdrIntervalDays", 1),
+            "sdrNextReviewAt": req.sdrNextReviewAt if req.sdrNextReviewAt is not None else existing.get("sdrNextReviewAt"),
+            "sdrLastReviewedAt": req.sdrLastReviewedAt if req.sdrLastReviewedAt is not None else existing.get("sdrLastReviewedAt"),
+            "sdrReviewCount": req.sdrReviewCount if req.sdrReviewCount is not None else existing.get("sdrReviewCount", 0),
+            "sdrLastGrade": req.sdrLastGrade if req.sdrLastGrade is not None else existing.get("sdrLastGrade", ""),
+        }
+        entry = _enrich_vocab_item(entry)
+        if existing_idx is not None:
+            items[existing_idx] = entry
+        else:
+            items.insert(0, entry)
+        _write_vocab_vault(items)
+        return {"item": entry, "words": items}
+
+
+@app.post("/api/english-basics/vocab/pack")
+def load_english_basics_vocab_pack(req: VocabPackRequest):
+    target_track = "gmat" if str(req.track or "").strip().lower() == "gmat" else "foundation"
+    count = max(1, min(int(req.count or 5), 10))
+    try:
+        from database.english_data import VOCABULARY_ITEMS
+    except Exception:
+        VOCABULARY_ITEMS = []
+
+    with _VOCAB_LOCK:
+        items = _read_vocab_vault()
+        existing_words = {str(w.get("word") or "").strip().lower() for w in items}
+        added: list[dict[str, Any]] = []
+        for raw in VOCABULARY_ITEMS:
+            mapped = _map_curated_entry(raw, "curated-pack")
+            word_lower = mapped["word"].strip().lower()
+            if word_lower in existing_words or mapped["track"] != target_track:
+                continue
+            slug = re.sub(r"[^a-z0-9]+", "-", word_lower).strip("-") or uuid4().hex[:8]
+            entry = {
+                "id": f"vocab-pack-{slug}",
+                **mapped,
+                "mastered": False,
+            }
+            items.insert(0, entry)
+            added.append(entry)
+            existing_words.add(word_lower)
+            if len(added) >= count:
+                break
+        if added:
+            _write_vocab_vault(items)
+        return {"added": added, "words": items}
+
+
+@app.post("/api/english-basics/questions/generate")
+async def generate_english_basics_questions_api(req: BasicsQuestionsGenerateRequest):
+    count = max(1, min(int(req.count or 6), 10))
+    topic_id = (req.topicId or "").strip()
+    api_key = _resolve_api_key()
+    if api_key:
+        topic_focus = (
+            "Vowels (A, E, I, O, U), semi-vowel Y, and 'a vs an' spoken sound rules"
+            if topic_id == "e1-vowels"
+            else (
+                "English consonants, silent consonants (e.g. hour/honest), and consonant clusters"
+                if topic_id == "e1-consonants"
+                else "English Alphabet fundamentals: Vowels, Consonants, Semi-vowel Y, and 'a vs an' spoken sound rules"
+            )
+        )
+        prompt = (
+            f"Create {count} fresh, non-repeating beginner-friendly multiple-choice questions on: {topic_focus}.\n"
+            f"Avoid repeating these earlier prompts: {req.avoidPrompts[:6]}\n"
+            "Return ONLY a JSON array of objects, each with:\n"
+            '{"topicId":"e1-vowels|e1-consonants","topicTag":"short tag","difficulty":"Foundation","prompt":"question text","options":["A) ...","B) ...","C) ...","D) ...","E) ..."],"correctAnswer":0,"explanation":"brief clear explanation"}'
+        )
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                for model_id in _LEARNING_GROQ_MODELS:
+                    payload = {
+                        "model": model_id,
+                        "messages": [
+                            {"role": "system", "content": "You return a strict JSON array of multiple-choice questions for English beginners. Output JSON array only."},
+                            {"role": "user", "content": prompt},
+                        ],
+                        "temperature": 0.65,
+                        "max_tokens": 900,
+                        "stream": False,
+                    }
+                    if "gpt-oss" in model_id.lower():
+                        payload["reasoning_effort"] = "low"
+                    resp = await client.post(f"{GROQ_BASE_URL}/chat/completions", headers=headers, json=payload)
+                    if resp.status_code in (401, 403):
+                        break
+                    if resp.status_code >= 400:
+                        continue
+                    content = str((((resp.json().get("choices") or [{}])[0].get("message") or {}).get("content")) or "")
+                    start = content.find("[")
+                    end = content.rfind("]")
+                    if start != -1 and end > start:
+                        parsed = json.loads(content[start:end + 1])
+                        if isinstance(parsed, list) and parsed:
+                            cleaned = []
+                            for idx, q in enumerate(parsed[:count]):
+                                opts = q.get("options") or []
+                                ans_idx = int(q.get("correctAnswer", 0))
+                                if isinstance(q.get("prompt"), str) and len(opts) == 5 and 0 <= ans_idx < 5:
+                                    cleaned.append({
+                                        "id": f"eng-ai-{uuid4().hex[:8]}-{idx}",
+                                        "stage": 1,
+                                        "level": 1,
+                                        "topicId": q.get("topicId") or (topic_id or "e1-vowels"),
+                                        "topicTag": q.get("topicTag") or "Vowels & Consonants",
+                                        "questionType": "CL",
+                                        "difficulty": q.get("difficulty") or "Foundation",
+                                        "prompt": q["prompt"].strip(),
+                                        "options": [str(o) for o in opts],
+                                        "correctAnswer": ans_idx,
+                                        "explanation": str(q.get("explanation") or "").strip(),
+                                    })
+                            if cleaned:
+                                return {"questions": cleaned, "source": "groq-ai"}
+        except Exception as exc:
+            logging.warning("Dynamic English Basics generation fallback (%s)", exc)
+
+    return {"questions": [], "source": "client-dynamic"}
+
+
+@app.patch("/api/english-basics/vocab/{word_id}")
+def patch_english_basics_vocab(word_id: str, req: VocabPatchRequest):
+    with _VOCAB_LOCK:
+        items = _read_vocab_vault()
+        idx = next((i for i, item in enumerate(items) if item.get("id") == word_id), None)
+        if idx is None:
+            raise HTTPException(status_code=404, detail="Word not found.")
+        updated = dict(items[idx])
+        patch_data = req.model_dump(exclude_none=True)
+        for k, v in patch_data.items():
+            updated[k] = v
+        items[idx] = updated
+        _write_vocab_vault(items)
+        return {"item": updated, "words": items}
+
+
+@app.delete("/api/english-basics/vocab/{word_id}")
+def delete_english_basics_vocab(word_id: str):
+    with _VOCAB_LOCK:
+        items = _read_vocab_vault()
+        remaining = [item for item in items if item.get("id") != word_id]
+        if len(remaining) == len(items):
+            raise HTTPException(status_code=404, detail="Word not found.")
+        _write_vocab_vault(remaining)
+        return {"deleted": word_id, "words": remaining}
 

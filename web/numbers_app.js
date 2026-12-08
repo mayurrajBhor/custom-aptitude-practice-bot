@@ -171,10 +171,12 @@
     activeLevelId: 1,
     globalStudyMode: "full", // "full" | "short"
     levelStudyModes: {}, // { [levelId]: "full" | "short" }
-    collapsedTopics: {}, // { [topicId]: true }
+    expandedTopics: {}, // { [topicId]: true } — collapsed cleanly by default on Learning page
     peekFullTopics: {}, // { [topicId]: true }
     expandedDrills: {}, // { [topicId]: true }
     drillAnswers: {}, // { [`${topicId}::${qId}`]: { selectedIdx, revealed, eliminated: [] } }
+    topicDynamicPools: {}, // { [topicId]: [...] } — fresh generated questions per topic drill
+    seenDynamicPrompts: [], // rolling recent prompts so refreshes don't repeat questions
     masteryChecked: {}, // { [`l${levelId}-${idx}`]: true }
     activeDiagramSet: "natural",
     highlightedTopicId: "",
@@ -422,7 +424,41 @@
     return { total, checked };
   }
 
+  function recordSeenPrompts(list) {
+    if (!Array.isArray(list)) return;
+    for (const q of list) {
+      const p = String(q?.prompt || "").trim();
+      if (p && !state.seenDynamicPrompts.includes(p)) {
+        state.seenDynamicPrompts.push(p);
+      }
+    }
+    if (state.seenDynamicPrompts.length > 120) {
+      state.seenDynamicPrompts = state.seenDynamicPrompts.slice(-120);
+    }
+  }
+
   function getQuestionsForTopic(topicId, levelId) {
+    if (topicId && typeof window.generateDynamicNumbersQuestions === "function") {
+      if (!Array.isArray(state.topicDynamicPools[topicId]) || !state.topicDynamicPools[topicId].length) {
+        const tiers = ["Foundation", "600-Level", "700+ Trap"];
+        const fresh = tiers.flatMap((tier) =>
+          window.generateDynamicNumbersQuestions({
+            topicId,
+            level: levelId || "all",
+            difficulty: tier,
+            count: 1,
+            avoidPrompts: state.seenDynamicPrompts
+          })
+        );
+        if (fresh.length) {
+          recordSeenPrompts(fresh);
+          state.topicDynamicPools[topicId] = fresh;
+        }
+      }
+      if (Array.isArray(state.topicDynamicPools[topicId]) && state.topicDynamicPools[topicId].length) {
+        return { questions: state.topicDynamicPools[topicId], isFallback: false };
+      }
+    }
     const all = getQuestions();
     const direct = all.filter((q) => q && q.topicId === topicId);
     if (direct.length > 0) {
@@ -806,6 +842,13 @@
                       <button
                         type="button"
                         class="num-btn num-btn-sm"
+                        data-num-action="refresh-topic-drill"
+                        data-topic-id="${escapeHtml(topic.id)}"
+                        data-level-id="${escapeHtml(level.id)}"
+                      >&#8635; New Questions</button>
+                      <button
+                        type="button"
+                        class="num-btn num-btn-sm"
                         data-num-action="reset-topic-drill"
                         data-topic-id="${escapeHtml(topic.id)}"
                       >Reset Drill</button>
@@ -920,7 +963,7 @@
   }
 
   function renderTopicCard(topic, idx, stage, level, mode) {
-    const isCollapsed = Boolean(state.collapsedTopics[topic.id]);
+    const isCollapsed = !state.expandedTopics[topic.id];
     const isHighlighted = state.highlightedTopicId === topic.id;
     const isDoubtSelected = state.doubt.contextKey === `topic:${topic.id}`;
     const isShort = mode === "short" && !state.peekFullTopics[topic.id];
@@ -1364,10 +1407,48 @@
     return buckets[candidates[0]].pop();
   }
 
+  function buildDynamicQuizPool(filters = state.quizFilters) {
+    if (typeof window.generateDynamicNumbersQuestions !== "function") {
+      return getFilteredQuestions(filters);
+    }
+    const requestedCount = filters.count === "all" ? 12 : Math.max(5, Math.min(Number(filters.count) || 10, 24));
+    let pool = [];
+    if (!filters.difficulty || filters.difficulty === "all") {
+      const perTier = Math.max(3, Math.ceil(requestedCount / 3));
+      for (const tier of ["Foundation", "600-Level", "700+ Trap"]) {
+        const batch = window.generateDynamicNumbersQuestions({
+          stage: filters.stage || "all",
+          level: filters.level || "all",
+          topicId: filters.topicId || "",
+          difficulty: tier,
+          questionType: filters.questionType || "all",
+          count: perTier,
+          avoidPrompts: [...state.seenDynamicPrompts, ...pool.map((q) => q.prompt)]
+        });
+        pool.push(...batch);
+      }
+    } else {
+      pool = window.generateDynamicNumbersQuestions({
+        stage: filters.stage || "all",
+        level: filters.level || "all",
+        topicId: filters.topicId || "",
+        difficulty: filters.difficulty,
+        questionType: filters.questionType || "all",
+        count: requestedCount,
+        avoidPrompts: state.seenDynamicPrompts
+      });
+    }
+    if (pool.length) {
+      recordSeenPrompts(pool);
+      return pool;
+    }
+    return getFilteredQuestions(filters);
+  }
+
   function startQuizSession(customQuestions) {
     stopQuizTimer();
     state.quizReturnContext = null;
-    const pool = Array.isArray(customQuestions) ? customQuestions : getFilteredQuestions();
+    const pool = Array.isArray(customQuestions) ? customQuestions : buildDynamicQuizPool();
     if (!pool.length) return;
 
     const now = Date.now();
@@ -2796,7 +2877,7 @@
 
     state.activeTab = "study";
     if (cleanId) {
-      delete state.collapsedTopics[cleanId];
+      state.expandedTopics[cleanId] = true;
       state.highlightedTopicId = cleanId;
     }
 
@@ -3053,10 +3134,10 @@
       case "toggle-topic": {
         const topicId = btn.getAttribute("data-topic-id");
         if (topicId) {
-          if (state.collapsedTopics[topicId]) {
-            delete state.collapsedTopics[topicId];
+          if (state.expandedTopics[topicId]) {
+            delete state.expandedTopics[topicId];
           } else {
-            state.collapsedTopics[topicId] = true;
+            state.expandedTopics[topicId] = true;
           }
           renderWorkspace();
         }
@@ -3066,7 +3147,9 @@
       case "expand-all": {
         const entry = findLevelEntry(btn.getAttribute("data-level-id"));
         if (entry?.level?.topics) {
-          entry.level.topics.forEach((t) => delete state.collapsedTopics[t.id]);
+          entry.level.topics.forEach((t) => {
+            state.expandedTopics[t.id] = true;
+          });
           renderWorkspace();
         }
         break;
@@ -3075,9 +3158,7 @@
       case "collapse-all": {
         const entry = findLevelEntry(btn.getAttribute("data-level-id"));
         if (entry?.level?.topics) {
-          entry.level.topics.forEach((t) => {
-            state.collapsedTopics[t.id] = true;
-          });
+          entry.level.topics.forEach((t) => delete state.expandedTopics[t.id]);
           renderWorkspace();
         }
         break;
@@ -3105,6 +3186,19 @@
         const topicId = btn.getAttribute("data-topic-id");
         if (topicId) {
           state.expandedDrills[topicId] = !state.expandedDrills[topicId];
+          renderWorkspace();
+        }
+        break;
+      }
+
+      case "refresh-topic-drill": {
+        const topicId = btn.getAttribute("data-topic-id");
+        if (topicId) {
+          Object.keys(state.drillAnswers).forEach((k) => {
+            if (k.startsWith(`${topicId}::`)) delete state.drillAnswers[k];
+          });
+          delete state.topicDynamicPools[topicId];
+          state.expandedDrills[topicId] = true;
           renderWorkspace();
         }
         break;
@@ -3495,6 +3589,7 @@
 
   function isNumbersVisible() {
     if (!mountedRoot || !document.body.contains(mountedRoot)) return false;
+    if (mountedRoot.hidden) return false;
     const screen = mountedRoot.closest(".screen");
     if (screen) return screen.classList.contains("is-active");
     return true;

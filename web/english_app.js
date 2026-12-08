@@ -2185,7 +2185,7 @@
     })(),
 
     init: async function () {
-      const screen = document.getElementById("englishScreen");
+      const screen = document.getElementById("englishScreenContent") || document.getElementById("englishScreen");
       if (!screen) return;
 
       let overview = {
@@ -2419,46 +2419,24 @@
       }
 
       screen.innerHTML = `
-        <div class="english-container" style="padding: 16px 0 40px;">
-          <!-- Top HUD Strip -->
-          <!-- Top HUD Strip with Segregated Readiness -->
-          <header class="english-hud-bar" style="margin-bottom: 16px;">
-            <div>
-              <span class="english-badge">GMAT Verbal Reasoning & English</span>
-              <h2 style="margin: 4px 0 0; font-size: 22px; font-weight: 800; color: #1e3a5f;">
-                English Practice Hub
-              </h2>
-            </div>
-            <div style="display: flex; gap: 16px; flex-wrap: wrap; align-items: center;">
-              <div style="text-align: center;" title="Segregated GMAT Verbal Readiness (CR + RC)">
-                <span style="font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: 700;">Verbal Readiness</span>
-                <div style="font-size: 18px; font-weight: 800; color: #0f766e;">${verbalReadiness}/100 <small style="font-size: 11px; color: #64748b;">(${verbalTier})</small></div>
+        <div class="english-container" style="padding: 12px 0 36px;">
           <!-- Top Executive Modern HUD Strip -->
-          <section class="english-hud-strip" aria-label="GMAT Verbal Readiness Overview" style="margin-bottom: 20px;">
+          <section class="english-hud-strip" aria-label="GMAT Verbal Readiness Overview" style="margin-bottom: 18px;">
             <div class="english-hud-top">
               <div>
-                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px; flex-wrap: wrap;">
                   <span class="english-badge" style="background: #e0f2fe; color: #0369a1; border-color: #bae6fd;">GMAT Verbal Reasoning</span>
                   <span style="font-size: 11.5px; color: #64748b; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;">Executive Dashboard</span>
                 </div>
                 <h2 class="english-hub-brand-title">English Practice Hub</h2>
-                <p class="english-hub-brand-sub">Master Critical Reasoning, Reading Comprehension, Foundation Grammar, and 131 Authentic GMAT Vocabulary terms.</p>
                 <p class="english-hub-brand-sub">Master Critical Reasoning, Reading Comprehension, Foundation Grammar, and Authentic GMAT Vocabulary.</p>
               </div>
-              <div style="height: 32px; width: 1px; background: #e2e8f0;"></div>
-              <div style="text-align: center;" title="Segregated Foundation Readiness (Grammar + Vocab)">
-                <span style="font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: 700;">Foundation</span>
-                <div style="font-size: 18px; font-weight: 800; color: #0891b2;">${foundationReadiness}/100 <small style="font-size: 11px; color: #64748b;">(${foundationTier})</small></div>
               <div style="display: flex; align-items: center; gap: 10px;">
                 <button id="toggleAiModeTopBtn" class="english-ai-toggle-pill ${self.isAiMode ? 'is-active' : ''}" type="button" title="Toggle between Adaptive AI Generation and Standard Curated Bank">
                   <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: ${self.isAiMode ? '#16a34a' : '#94a3b8'};"></span>
                   <span>${self.isAiMode ? '🤖 AI Mode: Adaptive Generation' : '📚 Curated Question Bank'}</span>
                 </button>
               </div>
-              <div style="height: 32px; width: 1px; background: #e2e8f0;"></div>
-              <div style="text-align: center;" title="Estimated Overall Readiness Band">
-                <span style="font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: 700;">Estimated Band</span>
-                <div style="font-size: 14px; font-weight: 800; color: #4338ca;">${compositeBand}</div>
             </div>
 
             <div class="english-hud-metrics-grid">
@@ -2468,12 +2446,8 @@
                   <span class="hud-tile-pill green">${verbalTier}</span>
                 </div>
                 <div class="hud-tile-val verbal-accent">${verbalReadiness}<small style="font-size: 13px; color: #64748b; font-weight: 600;">/100</small></div>
-                <div class="hud-tile-sub">CR & RC Scaled Score</div>
+                <div class="hud-tile-sub">CR &amp; RC Scaled Score</div>
               </div>
-              <div style="height: 32px; width: 1px; background: #e2e8f0;"></div>
-              <div style="text-align: center;">
-                <span style="font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: 700;">Accuracy</span>
-                <div style="font-size: 18px; font-weight: 800; color: #1e3a5f;">${accuracy}</div>
 
               <div class="english-hud-tile" title="Segregated Foundation Readiness (Grammar Rules + GMAT Vocabulary)">
                 <div class="hud-tile-header">
@@ -2481,12 +2455,8 @@
                   <span class="hud-tile-pill blue">${foundationTier}</span>
                 </div>
                 <div class="hud-tile-val foundation-accent">${foundationReadiness}<small style="font-size: 13px; color: #64748b; font-weight: 600;">/100</small></div>
-                <div class="hud-tile-sub">Grammar & Vocab Mastery</div>
+                <div class="hud-tile-sub">Grammar &amp; Vocab Mastery</div>
               </div>
-              <div style="height: 32px; width: 1px; background: #e2e8f0;"></div>
-              <div style="text-align: center;">
-                <span style="font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: 700;">CR Avg Pace</span>
-                <div style="font-size: 18px; font-weight: 800; color: #2563eb;">${crAvg}</div>
 
               <div class="english-hud-tile" title="Estimated Overall Readiness Band">
                 <div class="hud-tile-header">
@@ -2496,34 +2466,16 @@
                 <div class="hud-tile-val" style="color: #4338ca; font-size: 18px;">${compositeBand}</div>
                 <div class="hud-tile-sub">Target 700+ GMAT Pathway</div>
               </div>
-              <div style="height: 32px; width: 1px; background: #e2e8f0;"></div>
-              <div style="text-align: center;">
-                <span style="font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: 700;">RC Avg Pace</span>
-                <div style="font-size: 18px; font-weight: 800; color: #b45309;">${rcAvg}</div>
 
               <div class="english-hud-tile" title="Pacing and Accuracy Metrics">
                 <div class="hud-tile-header">
-                  <span class="hud-tile-label">Accuracy & Pace</span>
+                  <span class="hud-tile-label">Accuracy &amp; Pace</span>
                   <span style="font-size: 12px; font-weight: 700; color: #0f172a;">${accuracy}</span>
                 </div>
-                <div class="hud-tile-val pace-accent" style="font-size: 18px;">CR: ${crAvg} <small style="font-size: 11.5px; color: #64748b;">• RC: ${rcAvg}</small></div>
-                <div class="hud-tile-sub">CR Target: ~120s / question</div>
-              </div>
-              <div style="height: 32px; width: 1px; background: #e2e8f0;"></div>
-              <div style="text-align: center;">
-                <span style="font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: 700;">Streak</span>
-                <div style="font-size: 18px; font-weight: 800; color: #ea580c;">🔥 ${streak}</div>
-
-              <div class="english-hud-tile" title="Daily Practice Streak and Solved Questions">
-                <div class="hud-tile-header">
-                  <span class="hud-tile-label">Daily Streak</span>
-                  <span style="font-size: 11px; font-weight: 700; color: #ea580c;">ACTIVE</span>
-                </div>
-                <div class="hud-tile-val streak-accent">🔥 ${streak}</div>
-                <div class="hud-tile-sub">Total Solved: ${totalSolved} Qs</div>
+                <div class="hud-tile-val pace-accent" style="font-size: 17px;">CR: ${crAvg} <small style="font-size: 11.5px; color: #64748b;">• RC: ${rcAvg}</small></div>
+                <div class="hud-tile-sub">CR Target: ~120s / Q • 🔥 ${streak} Streak (${totalSolved} Qs)</div>
               </div>
             </div>
-          </header>
           </section>
 
           ${resumeBannerHtml}
@@ -2532,17 +2484,6 @@
 
           ${dailyPlanHtml}
 
-          <!-- 3 Subtabs Navigation -->
-          <nav class="english-subtabs" style="display: flex; gap: 8px; border-bottom: 2px solid #e2e8f0; margin-bottom: 24px;">
-            <button class="english-subtab-btn ${this.activeSubtab === 'gmat_verbal' ? 'is-active' : ''}" data-subtab="gmat_verbal" type="button" style="padding: 10px 18px; font-weight: 700; font-size: 14px; background: none; border: none; border-bottom: 3px solid ${this.activeSubtab === 'gmat_verbal' ? '#1e3a5f' : 'transparent'}; color: ${this.activeSubtab === 'gmat_verbal' ? '#1e3a5f' : '#64748b'}; cursor: pointer;">
-              📚 GMAT Verbal Reasoning
-            </button>
-            <button class="english-subtab-btn ${this.activeSubtab === 'foundation' ? 'is-active' : ''}" data-subtab="foundation" type="button" style="padding: 10px 18px; font-weight: 700; font-size: 14px; background: none; border: none; border-bottom: 3px solid ${this.activeSubtab === 'foundation' ? '#0f766e' : 'transparent'}; color: ${this.activeSubtab === 'foundation' ? '#0f766e' : '#64748b'}; cursor: pointer;">
-              🌱 English Foundation
-            </button>
-            <button class="english-subtab-btn ${this.activeSubtab === 'progress' ? 'is-active' : ''}" data-subtab="progress" type="button" style="padding: 10px 18px; font-weight: 700; font-size: 14px; background: none; border: none; border-bottom: 3px solid ${this.activeSubtab === 'progress' ? '#2563eb' : 'transparent'}; color: ${this.activeSubtab === 'progress' ? '#2563eb' : '#64748b'}; cursor: pointer;">
-              📈 Verbal Progress & Trajectory
-            </button>
           <!-- 3 Modern Subtabs Navigation -->
           <nav class="english-subtabs-bar" aria-label="Section Navigation">
             <div class="english-subtabs-pills">
@@ -2553,7 +2494,7 @@
                 🌱 English Foundation
               </button>
               <button class="english-subtab-btn english-subtab-pill ${this.activeSubtab === 'progress' ? 'is-active' : ''}" data-subtab="progress" type="button">
-                📈 Verbal Progress & Trajectory
+                📈 Verbal Progress &amp; Trajectory
               </button>
             </div>
           </nav>

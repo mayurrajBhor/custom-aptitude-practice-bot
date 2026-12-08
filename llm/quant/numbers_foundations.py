@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from llm.common import clamp_level
+from llm.quant.numbers_dynamic import generate_dynamic_number_question
 
 _QUESTIONS_JS_PATH = Path(__file__).resolve().parents[2] / "web" / "numbers_questions.js"
 _QUESTIONS_LOCK = threading.RLock()
@@ -133,6 +134,18 @@ def _generate_for_level(
     forced_variant: Optional[str] = None,
     avoid_questions: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
+    diff_val = clamp_level(difficulty) if difficulty is not None else 2
+    target_tid = forced_variant if (forced_variant and forced_variant in variants) else None
+    dyn = generate_dynamic_number_question(
+        level=level,
+        topic_id=target_tid,
+        difficulty=diff_val,
+        avoid_questions=avoid_questions,
+    )
+    if dyn:
+        dyn["pattern_name"] = pattern_name
+        return dyn
+
     questions = _load_numbers_questions()
     level_questions = [q for q in questions if int(q.get("level") or 0) == level]
 
@@ -350,6 +363,15 @@ def generate_numbers_random_mix(
     forced_variant: Optional[str] = None,
     avoid_questions: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
+    if not forced_variant:
+        dyn = generate_dynamic_number_question(
+            difficulty=clamp_level(difficulty) if difficulty is not None else 2,
+            avoid_questions=avoid_questions,
+        )
+        if dyn:
+            dyn["pattern_name"] = "numbers_random_mix"
+            dyn["subvariant"] = "Mixed Levels 1–6"
+            return dyn
     questions = _load_numbers_questions()
     if forced_variant and forced_variant in _MIX_FILTERS:
         active_variant = forced_variant

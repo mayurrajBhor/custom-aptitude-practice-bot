@@ -1,0 +1,413 @@
+[
+  {
+    "id": "vocab-pinnacle",
+    "word": "pinnacle",
+    "track": "gmat",
+    "partOfSpeech": "noun",
+    "level": "GMAT Bridge",
+    "category": "Precision & Scope",
+    "simpleMeaning": "the highest point or most successful stage of something",
+    "memoryTip": "Think of a mountain's peak – the topmost point, a ‘pin’ at the summit.",
+    "exampleEveryday": "Winning the championship was the pinnacle of his sports career.",
+    "exampleGmat": "The merger represented the pinnacle of the company's growth strategy, positioning it as the market leader.",
+    "synonyms": [
+      "peak",
+      "apex",
+      "summit"
+    ],
+    "antonyms": [
+      "bottom",
+      "nadir"
+    ],
+    "mastered": false,
+    "source": "personal",
+    "sdrStage": 1,
+    "sdrIntervalDays": 1,
+    "sdrNextReviewAt": "2026-12-09",
+    "sdrLastReviewedAt": "2026-12-08T01:48:19.530Z",
+    "sdrReviewCount": 1,
+    "sdrLastGrade": "good"
+  },
+  {
+    "id": "vocab-colossal",
+    "word": "colossal",
+    "track": "gmat",
+    "partOfSpeech": "adjective",
+    "level": "GMAT Bridge",
+    "category": "Precision & Scope",
+    "simpleMeaning": "extremely large or great in size, amount, or importance.",
+    "memoryTip": "Think of \"colossus\" – a giant statue – to recall \"colossal\" means huge.",
+    "exampleEveryday": "The new stadium is a colossal structure that dominates the skyline.",
+    "exampleGmat": "The company's colossal investment in R&D failed to yield proportional returns, raising concerns about resource allocation.",
+    "synonyms": [
+      "huge",
+      "massive",
+      "gigantic"
+    ],
+    "antonyms": [
+      "tiny",
+      "small"
+    ],
+    "mastered": false,
+    "source": "personal",
+    "sdrStage": 1,
+    "sdrIntervalDays": 1,
+    "sdrNextReviewAt": "2026-12-09",
+    "sdrLastReviewedAt": "2026-12-08T01:48:28.631Z",
+    "sdrReviewCount": 1,
+    "sdrLastGrade": "good"
+  },
+  {
+    "id": "vocab-starter-infer",
+    "word": "infer",
+    "track": "foundation",
+    "partOfSpeech": "verb",
+    "level": "Basic",
+    "category": "Everyday Foundation",
+    "simpleMeaning": "To figure out something indirectly from clues or facts, even when it is not said directly.",
+    "memoryTip": "INfer = take clues INside your mind as the listener or reader.",
+    "exampleEveryday": "From her wet umbrella, we can infer that it is raining outside.",
+    "exampleGmat": "Which of the following can be properly inferred from the survey results above?",
+    "synonyms": [
+      "deduce",
+      "conclude",
+      "gather"
+    ],
+    "antonyms": [
+      "guess",
+      "assume blindly"
+    ],
+    "mastered": false,
+    "source": "starter",
+    "sdrStage": 0,
+    "sdrIntervalDays": 1,
+    "sdrNextReviewAt": null,
+    "sdrLastReviewedAt": null,
+    "sdrReviewCount": 0,
+    "sdrLastGrade": ""
+  },
+  {
+    "id": "vocab-starter-imply",
+    "word": "imply",
+    "track": "foundation",
+    "partOfSpeech": "verb",
+    "level": "Basic",
+    "category": "Everyday Foundation",
+    "simpleMeaning": "To suggest or hint at something indirectly without saying it outright (done by a speaker or writer).",
+    "memoryTip": "Speakers IMply; listeners INfer — don't mix the direction.",
+    "exampleEveryday": "His silence seemed to imply that he disagreed with the plan.",
+    "exampleGmat": "The report implies that lower prices alone did not drive the revenue increase.",
+    "synonyms": [
+      "suggest",
+      "hint",
+      "indicate"
+    ],
+    "antonyms": [
+      "state explicitly"
+    ],
+    "mastered": false,
+    "source": "starter",
+    "sdrStage": 0,
+    "sdrIntervalDays": 1,
+    "sdrNextReviewAt": null,
+    "sdrLastReviewedAt": null,
+    "sdrReviewCount": 0,
+    "sdrLastGrade": ""
+  },
+  {
+    "id": "vocab-starter-pragmatic",
+    "word": "pragmatic",
+    "track": "foundation",
+    "partOfSpeech": "adjective",
+    "level": "Basic",
+    "category": "Everyday Foundation",
+    "simpleMeaning": "Focused on practical, workable results rather than ideal theories.",
+    "memoryTip": "PRAGmatic sounds like PRACTical.",
+    "exampleEveryday": "She took a pragmatic approach to finish the project with the team she already had.",
+    "exampleGmat": "Management chose a pragmatic cost-cutting schedule over an idealized expansion.",
+    "synonyms": [
+      "practical",
+      "realistic",
+      "sensible"
+    ],
+    "antonyms": [
+      "idealistic",
+      "impractical"
+    ],
+    "mastered": false,
+    "source": "starter",
+    "sdrStage": 0,
+    "sdrIntervalDays": 1,
+    "sdrNextReviewAt": null,
+    "sdrLastReviewedAt": null,
+    "sdrReviewCount": 0,
+    "sdrLastGrade": ""
+  },
+  {
+    "id": "vocab-starter-feasible",
+    "word": "feasible",
+    "track": "foundation",
+    "partOfSpeech": "adjective",
+    "level": "Basic",
+    "category": "Everyday Foundation",
+    "simpleMeaning": "Possible and realistic to do with available time, money, or tools.",
+    "memoryTip": "Feasible = DOable without breaking reality.",
+    "exampleEveryday": "Is it feasible to catch the 7 AM train if we wake up at 6?",
+    "exampleGmat": "Without fresh capital, expanding into three countries this year is not financially feasible.",
+    "synonyms": [
+      "viable",
+      "achievable",
+      "practical"
+    ],
+    "antonyms": [
+      "impossible",
+      "unrealistic"
+    ],
+    "mastered": false,
+    "source": "starter",
+    "sdrStage": 0,
+    "sdrIntervalDays": 1,
+    "sdrNextReviewAt": null,
+    "sdrLastReviewedAt": null,
+    "sdrReviewCount": 0,
+    "sdrLastGrade": ""
+  },
+  {
+    "id": "vocab-starter-ambiguous",
+    "word": "ambiguous",
+    "track": "foundation",
+    "partOfSpeech": "adjective",
+    "level": "Basic",
+    "category": "Everyday Foundation",
+    "simpleMeaning": "Unclear because it can be understood in more than one way.",
+    "memoryTip": "AMBI = both/two ways -> unclear which meaning is meant.",
+    "exampleEveryday": "The text message 'See you soon' was ambiguous because it didn't say which day.",
+    "exampleGmat": "GMAT trap choices often exploit ambiguous pronouns like 'they' or 'it'.",
+    "synonyms": [
+      "vague",
+      "unclear",
+      "open to interpretation"
+    ],
+    "antonyms": [
+      "clear",
+      "explicit",
+      "definite"
+    ],
+    "mastered": false,
+    "source": "starter",
+    "sdrStage": 0,
+    "sdrIntervalDays": 1,
+    "sdrNextReviewAt": null,
+    "sdrLastReviewedAt": null,
+    "sdrReviewCount": 0,
+    "sdrLastGrade": ""
+  },
+  {
+    "id": "vocab-starter-candid",
+    "word": "candid",
+    "track": "foundation",
+    "partOfSpeech": "adjective",
+    "level": "Basic",
+    "category": "Everyday Foundation",
+    "simpleMeaning": "Honest, direct, and saying what you really think without hiding things.",
+    "memoryTip": "Think of a 'candid photo' — unposed, natural, and real.",
+    "exampleEveryday": "I asked my mentor for candid feedback on my resume.",
+    "exampleGmat": "In a candid assessment, the author admits the earlier experiment had flaws.",
+    "synonyms": [
+      "honest",
+      "frank",
+      "straightforward"
+    ],
+    "antonyms": [
+      "evasive",
+      "guarded",
+      "insincere"
+    ],
+    "mastered": false,
+    "source": "starter",
+    "sdrStage": 0,
+    "sdrIntervalDays": 1,
+    "sdrNextReviewAt": null,
+    "sdrLastReviewedAt": null,
+    "sdrReviewCount": 0,
+    "sdrLastGrade": ""
+  },
+  {
+    "id": "vocab-starter-corroborate",
+    "word": "corroborate",
+    "track": "gmat",
+    "partOfSpeech": "verb",
+    "level": "GMAT Bridge",
+    "category": "Argument & Logic",
+    "simpleMeaning": "To confirm or strengthen a claim, theory, or report using separate new evidence.",
+    "memoryTip": "Co-ROBORATE = add robustness/strength together with extra proof.",
+    "exampleEveryday": "Two witnesses corroborated the driver's account of the accident.",
+    "exampleGmat": "Recent fossil discoveries corroborate the hypothesis proposed by earlier researchers.",
+    "synonyms": [
+      "confirm",
+      "verify",
+      "substantiate"
+    ],
+    "antonyms": [
+      "refute",
+      "contradict"
+    ],
+    "mastered": false,
+    "source": "starter",
+    "sdrStage": 0,
+    "sdrIntervalDays": 1,
+    "sdrNextReviewAt": "2026-12-09",
+    "sdrLastReviewedAt": "2026-12-08T01:48:36.152Z",
+    "sdrReviewCount": 1,
+    "sdrLastGrade": "again"
+  },
+  {
+    "id": "vocab-starter-mitigate",
+    "word": "mitigate",
+    "track": "gmat",
+    "partOfSpeech": "verb",
+    "level": "GMAT Bridge",
+    "category": "Argument & Logic",
+    "simpleMeaning": "To make a problem, risk, or harm less severe (without eliminating it completely).",
+    "memoryTip": "MITIgate -> make a situation MILDer, not erase it completely.",
+    "exampleEveryday": "Wearing a helmet helps mitigate the risk of head injury while cycling.",
+    "exampleGmat": "New safety rules were introduced to mitigate potential supply-chain delays.",
+    "synonyms": [
+      "lessen",
+      "alleviate",
+      "reduce"
+    ],
+    "antonyms": [
+      "worsen",
+      "exacerbate"
+    ],
+    "mastered": false,
+    "source": "starter",
+    "sdrStage": 1,
+    "sdrIntervalDays": 1,
+    "sdrNextReviewAt": "2026-12-09",
+    "sdrLastReviewedAt": "2026-12-08T01:48:44.071Z",
+    "sdrReviewCount": 1,
+    "sdrLastGrade": "good"
+  },
+  {
+    "id": "vocab-starter-exacerbate",
+    "word": "exacerbate",
+    "track": "gmat",
+    "partOfSpeech": "verb",
+    "level": "GMAT Bridge",
+    "category": "Argument & Logic",
+    "simpleMeaning": "To make a bad situation, problem, or negative feeling noticeably worse.",
+    "memoryTip": "EX-ACER-BATE -> exact opposite of mitigate; makes it bitter/worse.",
+    "exampleEveryday": "Skipping sleep will only exacerbate your tiredness tomorrow.",
+    "exampleGmat": "Raising ticket prices during a downturn may exacerbate the decline in attendance.",
+    "synonyms": [
+      "aggravate",
+      "intensify",
+      "worsen"
+    ],
+    "antonyms": [
+      "mitigate",
+      "alleviate",
+      "ease"
+    ],
+    "mastered": false,
+    "source": "starter",
+    "sdrStage": 0,
+    "sdrIntervalDays": 1,
+    "sdrNextReviewAt": "2026-12-09",
+    "sdrLastReviewedAt": "2026-12-08T01:49:00.824Z",
+    "sdrReviewCount": 1,
+    "sdrLastGrade": "again"
+  },
+  {
+    "id": "vocab-starter-undermine",
+    "word": "undermine",
+    "track": "gmat",
+    "partOfSpeech": "verb",
+    "level": "GMAT Bridge",
+    "category": "Argument & Logic",
+    "simpleMeaning": "To weaken an argument, confidence, or plan gradually (often appearing in GMAT CR 'Weaken' stems).",
+    "memoryTip": "Dig UNDER a foundation to weaken what stands on top.",
+    "exampleEveryday": "Constant interruptions undermine your focus during study sessions.",
+    "exampleGmat": "Which finding, if true, would most seriously undermine the consultant's recommendation?",
+    "synonyms": [
+      "weaken",
+      "erode",
+      "subvert"
+    ],
+    "antonyms": [
+      "bolster",
+      "reinforce",
+      "strengthen"
+    ],
+    "mastered": false,
+    "source": "starter",
+    "sdrStage": 0,
+    "sdrIntervalDays": 1,
+    "sdrNextReviewAt": null,
+    "sdrLastReviewedAt": null,
+    "sdrReviewCount": 0,
+    "sdrLastGrade": ""
+  },
+  {
+    "id": "vocab-starter-ambivalent",
+    "word": "ambivalent",
+    "track": "gmat",
+    "partOfSpeech": "adjective",
+    "level": "GMAT Bridge",
+    "category": "Tone & Attitude",
+    "simpleMeaning": "Having mixed or conflicting feelings (both positive and negative) at the same time — NOT 'uncaring'.",
+    "memoryTip": "AMBI (both) + VALENT (value/strength on BOTH sides) != indifferent (zero caring).",
+    "exampleEveryday": "She felt ambivalent about moving away: excited for the new job, yet sad to leave family.",
+    "exampleGmat": "The author's tone toward automation is ambivalent rather than purely critical.",
+    "synonyms": [
+      "conflicted",
+      "mixed",
+      "torn"
+    ],
+    "antonyms": [
+      "indifferent",
+      "certain",
+      "decisive"
+    ],
+    "mastered": false,
+    "source": "starter",
+    "sdrStage": 0,
+    "sdrIntervalDays": 1,
+    "sdrNextReviewAt": null,
+    "sdrLastReviewedAt": null,
+    "sdrReviewCount": 0,
+    "sdrLastGrade": ""
+  },
+  {
+    "id": "vocab-starter-equivocal",
+    "word": "equivocal",
+    "track": "gmat",
+    "partOfSpeech": "adjective",
+    "level": "GMAT 700+",
+    "category": "Precision & Scope",
+    "simpleMeaning": "Deliberately unclear or leaving two interpretations open so the speaker avoids a firm 'yes' or 'no'.",
+    "memoryTip": "EQUI (equal) + VOCAL (voice) = giving equal voice to yes AND no so you can't pin them down.",
+    "exampleEveryday": "His equivocal answer made it hard to tell whether he accepted the invitation.",
+    "exampleGmat": "Empirical studies on the policy remain equivocal, supporting neither total praise nor rejection.",
+    "synonyms": [
+      "evasive",
+      "noncommittal",
+      "ambiguous"
+    ],
+    "antonyms": [
+      "unequivocal",
+      "explicit",
+      "clear-cut"
+    ],
+    "mastered": false,
+    "source": "starter",
+    "sdrStage": 0,
+    "sdrIntervalDays": 1,
+    "sdrNextReviewAt": null,
+    "sdrLastReviewedAt": null,
+    "sdrReviewCount": 0,
+    "sdrLastGrade": ""
+  }
+]
